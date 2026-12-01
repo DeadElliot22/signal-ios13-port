@@ -52,6 +52,17 @@ jobs:
           bundle exec pod install --verbose 2>&1 | tail -40
           python3 port/patch_pods.py Pods
 
+      - name: Fetch RingRTC prebuilt (WebRTC + ringrtc)
+        run: |
+          set -x
+          ls Pods/SignalRingRTC/bin/ | head
+          for i in 1 2 3 4 5; do
+            if ./Pods/SignalRingRTC/bin/set-up-for-cocoapods; then ok=1; break; fi
+            echo "ringrtc fetch attempt $i failed, retrying"; sleep 15
+          done
+          [ "${ok:-0}" = 1 ] || { echo "could not fetch RingRTC prebuild"; exit 1; }
+          ls Pods/SignalRingRTC/out/release | head
+
       - name: Prebuild SwiftProtobuf (Xcode 16 module-ordering workaround)
         run: |
           set -o pipefail
@@ -91,7 +102,7 @@ jobs:
             set -e
             tail -40 "$WORK/build.log"
             if [ $rc -eq 0 ]; then echo "ARCHIVE OK"; break; fi
-            if grep -qE "no such module|could not build Objective-C module|file not found|KeyboardInterrupt" "$WORK/build.log"; then
+            if grep -qE "no such module|could not build Objective-C module|file not found|KeyboardInterrupt|framework 'WebRTC' not found|linker command failed" "$WORK/build.log"; then
               cp "$WORK/build.log" "$WORK/build-log-attempt-$attempt.txt"
               echo "transient module failure, clearing module cache and retrying"
               # a killed attempt leaves a half-built module behind; Xcode then bellieves
