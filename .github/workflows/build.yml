@@ -82,6 +82,39 @@ jobs:
 
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
+          cd ..
+          # --- artifact assertions: this must load on iOS 13.2.3 / arm64 ---
+          python3 - "$APP" <<'PY'
+          import plistlib, sys, subprocess, json
+          app = sys.argv[1]
+          fail = []
+          for bundle, allow in [(app, "13.0"), (app+"/PlugIns/SignalNSE.appex", "13.0"),
+                                (app+"/PlugIns/SignalShareExtension.appex", "13.0")]:
+              p = plistlib.load(open(bundle + "/Info.plist", "rb"))
+              if p.get("MinimumOSVersion") != allow:
+                  fail.append("MinimumOSVersion %r in %s" % (p.get("MinimumOSVersion"), bundle))
+          print("version spoof:", plistlib.load(open(app+"/Info.plist","rb"))["CFBundleShortVersionString"])
+          binp = app + "/Signal"
+          out = subprocess.run(["otool", "-l", binp], capture_output=True, text=True).stdout
+          minos = [l.split()[1] for l in out.splitlines() if "minos" in l]
+          archs = subprocess.run(["lipo", "-archs", binp], capture_output=True, text=True).stdout.split()
+          print("minos:", minos, "archs:", archs)
+          if not minos or min(minos, key=lambda v: tuple(int(x) for x in v.split("."))) > "13.2":
+              fail.append("minos too high: %s" % minos)
+          if archs != ["arm64"]:
+              fail.append("unexpected archs: %s" % archs)
+          ent = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", app],
+                               capture_output=True, text=True)
+          blob = ent.stdout + ent.stderr
+          for need in ("aps-environment", "group.org.whispersystems.signal", "pushkit.unrestricted-voip"):
+              if need not in blob:
+                  fail.append("missing entitlement: " + need)
+          if any(".ipa" not in f for f in []): pass
+          for root, _, files in subprocess.run(["find", app, "-name", "SC_Info"], capture_output=True, text=True).stdout.split("\n")[:1]:
+              pass
+          print("FAILURES:", fail or "none")
+          sys.exit(1 if fail else 0)
+          PY
           cd out
           zip -qry "Signal-iOS13-port-${{ github.run_number }}.ipa" Payload
           ls -la
