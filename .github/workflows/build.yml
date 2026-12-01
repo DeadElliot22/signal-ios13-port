@@ -69,8 +69,13 @@ jobs:
           # Xcode 16 intermittently schedules a pod before its dependency's framework
           # exists ("no such module 'SwiftProtobuf'"). Retry: each pass is incremental
           # and carries the previously built frameworks forward.
-          for attempt in 1 2 3 4; do
-            echo "=== archive attempt $attempt ==="
+          for attempt in 1 2 3; do
+            # Xcode 16 schedules app targets in parallel with the pods that provide their
+            # modules, so a parallel archive reaches SignalServiceKit before MobileCoinMinimal
+            # has a module. Retries drop to -jobs 1, which makes the scheduler honour the
+            # dependency graph (slow, but it converges).
+            JOBS=8; [ $attempt -gt 1 ] && JOBS=1
+            echo "=== archive attempt $attempt (-jobs $JOBS) ==="
             set +e
             bundle exec xcodebuild \
             -workspace Signal.xcworkspace -scheme Signal -configuration Release \
@@ -81,7 +86,7 @@ jobs:
             CLANG_WARN_NON_MODULAR_INCLUDE_IN_FRAMEWORK_MODULE=NO \
             GCC_TREAT_WARNINGS_AS_ERRORS=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=NO \
             ENABLE_USER_SCRIPT_SANDBOXING=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO \
-            archive > "$WORK/build.log" 2>&1
+            -jobs $JOBS archive > "$WORK/build.log" 2>&1
             rc=$?
             set -e
             tail -40 "$WORK/build.log"
