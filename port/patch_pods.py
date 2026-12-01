@@ -91,7 +91,11 @@ def fix_xcconfigs(root="Pods"):
         return 1
     # NB: the archive config is named "App Store Release", so $(CONFIGURATION) resolves to a
     # directory the Pods project never builds into. The pods always build under Release.
-    paths = " ".join('"$(BUILD_DIR)/Release$(EFFECTIVE_PLATFORM_NAME)/%s"' % n for n in pods)
+    # Pods are staged flat into UninstalledProducts during an archive and only copied to
+    # BuildProductsPath afterwards, so point at the staging dir first: that is where a
+    # framework exists while the app targets compile.
+    staged = '"$(BUILD_DIR)/../IntermediateBuildFilesPath/UninstalledProducts/iphoneos"'
+    paths = staged + " " + " ".join('"$(BUILD_DIR)/Release$(EFFECTIVE_PLATFORM_NAME)/%s"' % n for n in pods)
     patched = 0
     for target in APP_TARGETS:
         for cfg in glob.glob(os.path.join(support, "Pods-%s" % target, "*.xcconfig")):
@@ -101,7 +105,8 @@ def fix_xcconfigs(root="Pods"):
             os.chmod(cfg, 0o644)
             with open(cfg, "a", encoding="utf-8", newline="\n") as f:
                 f.write("\n// PORT_FIXED_PATHS\n"
-                        "FRAMEWORK_SEARCH_PATHS = $(inherited) %s\n" % paths)
+                        "FRAMEWORK_SEARCH_PATHS = $(inherited) %s\n"
+                        "HEADER_SEARCH_PATHS = $(inherited) %s\n" % (paths, paths))
             patched += 1
     print("xcconfigs patched:", patched, "pods:", len(pods))
     return 0
