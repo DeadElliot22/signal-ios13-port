@@ -121,6 +121,7 @@ post_install do |installer|
   fix_ringrtc_project_symlink(installer)
   copy_acknowledgements
   port_fix_module_search_paths(installer)
+  port_fix_app_search_paths(installer)
 end
 
 # PORT(iOS13): Xcode 16 does not hand transitive pod frameworks to Swift targets
@@ -347,4 +348,33 @@ def copy_acknowledgements
   final_specifiers = [header_specifier] + cleaned_acknowledgements_specifiers + [footer_specifier]
 
   write_output_file(final_specifiers)
+end
+
+# PORT(iOS13): the same Xcode 16 regression hits the app project, where
+# SignalServiceKit's ObjC headers import pod headers (Mantle/MTLModel+NSCoding.h)
+# and the module build fails with "file not found". Hand every app target the pod
+# build dirs directly instead of relying on the generated xcconfigs.
+def port_fix_app_search_paths(installer)
+  dirs = @port_pod_dirs ||= begin
+    list = []
+    installer.pods_project.targets.each do |pod|
+      next if pod.name.start_with?("Pods-")
+      product = (pod.respond_to?(:product_name) && pod.product_name) || pod.name
+      base = "$(BUILD_DIR)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)/#{pod.name}"
+      list << %("#{base}")
+      list << %("#{base}/#{product}.framework/Headers")
+    end
+    list.uniq
+  end
+  installer.aggregate_targets.map(&:user_project).compact.uniq.each do |project|
+    project.native_targets.each do |target|
+      target.build_configurations.each do |config|
+        %w(FRAMEWORK_SEARCH_PATHS HEADER_SEARCH_PATHS).each do |key|
+          current = config.build_settings[key] || '$(inherited)'
+          missing = dirs.reject { |d| current.include?(d) }
+          config.build_settings[key] = ([current] + missing).join(' ') if missing.any?
+        end
+      end
+    end
+  end
 end
