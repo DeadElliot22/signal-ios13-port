@@ -63,6 +63,45 @@ def main(root="Pods"):
         os.chmod(path, 0o644)  # CocoaPods downloads are read-only
         open(path, "w", encoding="utf-8", newline="").write(src)
         print("patched", FILE)
+    return fix_xcconfigs(root)
+
+
+
+
+# --- xcconfig fix -------------------------------------------------------------
+# In the Podfile, `pod 'Mantle'` etc. sit at the root, so they land only in the main
+# app target's xcconfig. SignalServiceKit/SignalUI still `#import <Mantle/...>` and
+# newer Xcode builds their Clang modules in isolation, so they must see every pod.
+# Append a framework search path for every installed pod to every app-target xcconfig.
+import glob
+
+APP_TARGETS = ("Signal", "SignalServiceKit", "SignalUI", "SignalNSE", "SignalShareExtension")
+SKIP_PREFIX = ("Pods-", "Pods_")
+
+
+def fix_xcconfigs(root="Pods"):
+    support = os.path.join(root, "Target Support Files")
+    pods = []
+    for entry in sorted(os.listdir(support)):
+        if entry.startswith(SKIP_PREFIX) or entry == ".DS_Store":
+            continue
+        pods.append(entry)
+    if not pods:
+        print("no pods found for xcconfig fix")
+        return 1
+    paths = " ".join('"${PODS_CONFIGURATION_BUILD_DIR}/%s"' % n for n in pods)
+    patched = 0
+    for target in APP_TARGETS:
+        for cfg in glob.glob(os.path.join(support, "Pods-%s" % target, "*.xcconfig")):
+            body = open(cfg, encoding="utf-8").read()
+            if "PORT_FIXED_PATHS" in body:
+                continue
+            os.chmod(cfg, 0o644)
+            with open(cfg, "a", encoding="utf-8", newline="\n") as f:
+                f.write("\n// PORT_FIXED_PATHS\n"
+                        "FRAMEWORK_SEARCH_PATHS = $(inherited) %s\n" % paths)
+            patched += 1
+    print("xcconfigs patched:", patched, "pods:", len(pods))
     return 0
 
 
