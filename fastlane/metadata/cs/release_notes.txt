@@ -1,0 +1,1 @@
+• Když teď otevřete chat se zmeškaným hovorem, vymaže se z karty hovorů také ikona zmeškaného hovoru.

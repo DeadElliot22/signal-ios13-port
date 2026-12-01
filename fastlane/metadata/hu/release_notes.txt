@@ -1,0 +1,1 @@
+• Mostantól, amikor megnyitsz egy csevegést egy nem fogadott hívással, a nem fogadott hívás kijelzése is törlődik a Hívások lapról.

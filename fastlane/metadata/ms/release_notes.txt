@@ -1,0 +1,1 @@
+• Kini apabila anda buka sembang dengan panggilan terlepas, penunjuk panggilan terlepas itu juga akan dikosongkan daripada tab panggilan.

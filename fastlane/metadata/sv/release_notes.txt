@@ -1,0 +1,1 @@
+• När du nu öppnar en chatt med ett missat samtal kommer indikatorn för missade samtal också att rensas från samtalsfliken.

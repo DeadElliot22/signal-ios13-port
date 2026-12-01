@@ -1,0 +1,1 @@
+• Als je een chat met een gemiste oproep opent, wordt de indicator voor gemiste oproepen nu ook direct gewist van het tabblad Oproepen. Heb je deze bug nog nooit gezien, dan heb je niet veel gemist.

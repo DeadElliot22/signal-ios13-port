@@ -1,0 +1,1 @@
+• Agora, quando você abre um chat com uma chamada perdida, o indicador dessa chamada perdida também desaparecerá da aba de chamadas. Se você nunca viu esse bug, não está perdendo muito.

@@ -1,0 +1,1 @@
+• Acum, atunci când deschizi o conversație cu un apel pierdut, indicatorul de apel pierdut va fi, de asemenea, eliminat din fila Apeluri. Dacă nu ai văzut niciodată această eroare, nu ai pierdut mare lucru.

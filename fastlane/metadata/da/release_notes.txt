@@ -1,0 +1,1 @@
+• Når du åbner en chat med et ubesvaret opkald, ryddes indikatoren for ubesvarede opkald også fra fanen opkald. Hvis du aldrig har set denne fejl, går du ikke glip af meget.

@@ -1,0 +1,1 @@
+• Ahora, cuando abras un chat con una llamada perdida, ese indicador de llamada perdida también se borrará de la pestaña de llamadas.

@@ -1,0 +1,1 @@
+• Sada, kada otvorite razgovor s propuštenim pozivom, obavijest o propuštenom pozivu automatski će se izbrisati s kartice poziva.

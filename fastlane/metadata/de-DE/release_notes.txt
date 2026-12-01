@@ -1,0 +1,1 @@
+• Wenn du einen Chat mit einem verpassten Anruf öffnest, wird der verpasste Anruf ebenso im Tab "Anrufe" nicht mehr als verpasst angezeigt. Wenn du diesen Fehler noch nie gesehen hast, hast du nicht viel verpasst.

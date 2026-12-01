@@ -1,0 +1,1 @@
+• Ara, quan obris un xat amb una trucada perduda, aquest indicador de trucada perduda també s'esborrarà de la pestanya de trucades.
