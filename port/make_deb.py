@@ -12,6 +12,8 @@ DEB = os.path.join(HERE, "deb")
 
 def add_tree(tar, src, prefix=""):
     for root, dirs, files in os.walk(src):
+        if root == src:
+            dirs[:] = [d for d in dirs if d != "DEBIAN"]
         dirs.sort()
         rel = os.path.relpath(root, src)
         base = prefix if rel == "." else os.path.join(prefix, rel.replace("\\", "/"))
@@ -66,7 +68,9 @@ def _norm(ti):
 
 
 def ar_member(name, data):
-    hdr = "{:<16}{:<12}{:<6}{:<6}{:<10}`\n".format(name, int(time.time()), 0, 0, len(data))
+    # fields: name(16) mtime(12) uid(6) gid(6) mode(8) size(10) magic(2)
+    hdr = "{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n".format(
+        name, int(time.time()), 0, 0, "100644", len(data))
     return hdr.encode() + data + (b"\n" if len(data) % 2 else b"")
 
 
