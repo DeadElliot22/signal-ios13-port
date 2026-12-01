@@ -132,7 +132,7 @@ class ConversationSplitViewController: UISplitViewController, ConversationSplit 
             return
         }
 
-        if homeVC.selectedTab != .chatList {
+        if homeVC.currentTab != .chatList {
             guard homeVC.presentedViewController == nil else {
                 homeVC.dismiss(animated: true) {
                     self.presentThread(thread, action: action, focusMessageId: focusMessageId, animated: animated)
@@ -141,7 +141,7 @@ class ConversationSplitViewController: UISplitViewController, ConversationSplit 
             }
 
             // Ensure the tab bar is on the chat list.
-            homeVC.selectedTab = .chatList
+            homeVC.currentTab = .chatList
         }
 
         guard selectedThread?.uniqueId != thread.uniqueId else {
@@ -197,7 +197,7 @@ class ConversationSplitViewController: UISplitViewController, ConversationSplit 
             return
         }
 
-        if homeVC.selectedTab != .stories {
+        if homeVC.currentTab != .stories {
             guard homeVC.presentedViewController == nil else {
                 homeVC.dismiss(animated: true) {
                     self.showMyStoriesController(animated: animated)
@@ -206,7 +206,7 @@ class ConversationSplitViewController: UISplitViewController, ConversationSplit 
             }
 
             // Ensure the tab bar is on the stories tab.
-            homeVC.selectedTab = .stories
+            homeVC.currentTab = .stories
         }
 
         homeVC.storiesViewController.showMyStories(animated: animated)
@@ -431,7 +431,7 @@ class ConversationSplitViewController: UISplitViewController, ConversationSplit 
         if selectedThread != nil {
             keyCommands += selectedConversationKeyCommands
         }
-        if homeVC.selectedTab == .chatList {
+        if homeVC.currentTab == .chatList {
             keyCommands += chatListKeyCommands
         }
         return keyCommands
