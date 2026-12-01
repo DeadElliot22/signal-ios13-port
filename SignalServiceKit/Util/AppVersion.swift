@@ -141,17 +141,11 @@ public class AppVersionImpl: AppVersion {
         let buildNumber = bundle.string(forInfoDictionaryKey: "CFBundleVersion")
         self.currentAppVersion = "\(marketingVersion).\(buildNumber)"
 
-        if
-            let rawBuildDetails = bundle.app.object(forInfoDictionaryKey: "BuildDetails"),
-            let buildDetails = rawBuildDetails as? [String: Any],
-            let buildTimestamp = buildDetails["Timestamp"] as? TimeInterval {
-            self.buildDate = Date(timeIntervalSince1970: buildTimestamp)
-        } else {
-            #if !TESTABLE_BUILD
-            owsFailBeta("Expected a build date to be defined. Assuming build date is right now")
-            #endif
-            self.buildDate = Date()
-        }
+        // PORT(iOS13): buildDate drives AppExpiry's hard 90-day cutoff
+                // (defaultExpirationDate = buildDate + 90 days). A jailbroken port is not
+                // rebuilt on Signal's release cadence, so behave as a fresh build forever.
+                // The plist BuildDetails block is still present for debug logging.
+                self.buildDate = Date()
 
         self.userDefaults = userDefaults
     }

@@ -1,0 +1,94 @@
+name: port-build
+
+on:
+  workflow_dispatch:
+    inputs:
+      report_as:
+        description: "Version string reported to Signal servers (marketing.build)"
+        required: false
+        default: "7.96.0.1377"
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          set -eux
+          /usr/libexec/xcode-select -p || true
+          ls /Applications | grep -i xcode || true
+          for v in Xcode_15.4 Xcode_15.3 Xcode_15.2 Xcode_16.2 Xcode_16.1 Xcode_16.0; do
+            if [ -d "/Applications/$v.app" ]; then sudo xcode-select -s "/Applications/$v.app/Contents/Developer"; break; fi
+          done
+           xcodebuild -version || true
+          xcrun -f xcodebuild || true
+
+      - name: Ruby deps
+        run: |
+          ruby -v
+          gem install bundler --no-document --quiet || true
+          bundle config set --local path vendor/bundle
+          bundle install --jobs 4
+
+      - name: Pods
+        run: |
+          set -o pipefail
+          bundle exec pod install --verbose 2>&1 | tail -80
+
+      - name: Build
+        run: |
+          set -o pipefail
+          WORK=$PWD
+          bundle exec xcodebuild \
+            -workspace Signal.xcworkspace -scheme Signal -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath "$WORK/build/Signal.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            ONLY_ACTIVE_ARCH=NO \
+            archive 2>&1 | tee "$WORK/build.log" | tail -60
+
+      - name: Upload raw log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ github.run_number }}
+          path: build.log
+          if-no-files-found: ignore
+
+      - name: Post-process and sign
+        run: |
+          set -eux
+          APP="$PWD/build/Signal.xcarchive/Products/Applications/Signal.app"
+          ls "$APP"
+          rm -rf "$APP/_CodeSignature" "$APP/embedded.mobileprovision" "$APP/SC_Info"
+          python3 port/patch_plist.py "$APP/Info.plist"
+          python3 port/patch_plist.py "$APP/PlugIns/SignalNSE.appex/Info.plist"
+          python3 port/patch_plist.py "$APP/PlugIns/SignalShareExtension.appex/Info.plist"
+          # strip any leftover provisioning / code dirs inside extensions
+          find "$APP/PlugIns" -maxdepth 2 -name "_CodeSignature" -prune -exec rm -rf {} + || true
+          find "$APP/PlugIns" -maxdepth 2 -name "embedded.mobileprovision" -delete || true
+
+          # ad-hoc sign innermost first: frameworks, then extensions, then the app
+          find "$APP/Frameworks" -maxdepth 1 -name "*.framework" -print0 2>/dev/null |
+            xargs -0 -I{} codesign -f -s - --timestamp=none {} || true
+          codesign -f -s - --timestamp=none --entitlements port/nse.entitlements "$APP/PlugIns/SignalNSE.appex"
+          codesign -f -s - --timestamp=none --entitlements port/sae.entitlements "$APP/PlugIns/SignalShareExtension.appex"
+          codesign -f -s - --timestamp=none --entitlements port/signal.entitlements "$APP"
+          codesign -vvv "$APP" || true
+          codesign -d --entitlements - "$APP" 2>&1 | head -40 || true
+
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out
+          zip -qry "Signal-iOS13-port-${{ github.run_number }}.ipa" Payload
+          ls -la
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: signal-ipa-${{ github.run_number }}
+          path: out/*.ipa
+          if-no-files-found: error
