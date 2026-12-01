@@ -26,6 +26,19 @@ jobs:
            xcodebuild -version || true
           xcrun -f xcodebuild || true
 
+      - name: Cache gems
+        uses: actions/cache@v4
+        with:
+          path: vendor/bundle
+          key: gems-${{ hashFiles('Gemfile.lock') }}
+
+      - name: Cache pods
+        uses: actions/cache@v4
+        with:
+          path: Pods
+          key: pods-${{ hashFiles('Podfile.lock') }}-${{ github.run_number }}
+          restore-keys: pods-${{ hashFiles('Podfile.lock') }}-
+
       - name: Ruby deps
         run: |
           ruby -v
