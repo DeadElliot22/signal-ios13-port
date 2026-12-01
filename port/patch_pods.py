@@ -46,6 +46,7 @@ def main(root="Pods"):
             print("PATTERN NOT FOUND in", rel)
             rc = 1
             continue
+        os.chmod(path, 0o644)  # CocoaPods downloads are read-only
         open(path, "w", encoding="utf-8", newline="").write(src.replace(old, new, 1))
         print("patched", rel)
     return rc
