@@ -51,6 +51,16 @@ jobs:
           set -o pipefail
           bundle exec pod install --verbose 2>&1 | tail -80
 
+      - name: Prebuild SwiftProtobuf (Xcode 16 module-ordering workaround)
+        run: |
+          set -o pipefail
+          WORK=$PWD
+          bundle exec xcodebuild -project Pods/Pods.xcodeproj -target SwiftProtobuf \
+            -configuration Release -sdk iphoneos -derivedDataPath "$WORK/build/dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            SWIFT_ENABLE_EXPLICIT_MODULES=NO \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build 2>&1 | tail -15 || true
+
       - name: Build
         run: |
           set -o pipefail
@@ -58,12 +68,12 @@ jobs:
           bundle exec xcodebuild \
             -workspace Signal.xcworkspace -scheme Signal -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' \
-            -archivePath "$WORK/build/Signal.xcarchive" \
+            -archivePath "$WORK/build/Signal.xcarchive" -derivedDataPath "$WORK/build/dd" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             ONLY_ACTIVE_ARCH=NO \
             CLANG_WARN_NON_MODULAR_INCLUDE_IN_FRAMEWORK_MODULE=NO \
             GCC_TREAT_WARNINGS_AS_ERRORS=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=NO \
-            ENABLE_USER_SCRIPT_SANDBOXING=NO \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO \
             archive 2>&1 | tee "$WORK/build.log" | tail -60
 
       - name: Upload raw log
