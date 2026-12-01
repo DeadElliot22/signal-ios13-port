@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Signal (iOS 13 Port)</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--fg:#111;--mut:#666;--acc:#3a76f0;--line:#e3e6ea}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1114;--card:#181b1f;--fg:#f2f3f5;--mut:#9aa3ad;--line:#252a30}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);padding:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:0 0 14px}
+.hero{display:flex;gap:14px;align-items:center}
+.icon{width:64px;height:64px;border-radius:14px;background:var(--acc);flex:0 0 auto;display:grid;place-items:center;color:#fff;font-weight:700;font-size:26px}
+h1{font-size:20px;margin:0}
+.sub{color:var(--mut);font-size:14px}
+h2{font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:0 0 8px}
+ul{margin:0;padding-left:20px}
+li{margin:5px 0}
+code{background:rgba(127,127,127,.14);padding:1px 5px;border-radius:5px;font-size:13px}
+.warn{border-left:3px solid #e8a33d;padding-left:12px;color:var(--mut);font-size:14px}
+</style></head><body>
+<div class="card hero"><div class="icon">S</div>
+<div><h1>Signal (iOS 13 Port)</h1><div class="sub">7.96.0 &middot; Signal for iOS 13.0&ndash;13.7 &middot; arm64</div></div></div>
+<div class="card"><h2>What this is</h2>
+<p>Signal 7.5.0.11, the last upstream release that supports iOS 13, rebuilt from the official
+open-source tree and fakesigned for jailbroken devices. Full end&#8209;to&#8209;end encrypted messaging,
+groups, attachments, calls and stories &mdash; with the two kill switches that take this build out of
+service permanently disabled.</p></div>
+<div class="card"><h2>What's patched</h2>
+<ul>
+<li>Server version gate: the client reports <code>7.96.0.1377</code>, so Signal's servers answer
+instead of returning <code>499&nbsp;deprecated</code>.</li>
+<li>90&#8209;day build expiry: <code>buildDate</code> is always &ldquo;now&rdquo;, so the port never needs a
+Filza plist edit every three months.</li>
+<li>App Store entitlements (APNs production, VoIP push, app group, keychain group) are baked in and
+ad&#8209;hoc signed.</li>
+<li>Background modes forced on, plus an optional keep&#8209;alive daemon that restarts Signal after a
+jetsam.</li>
+</ul></div>
+<div class="card"><h2>Requires</h2>
+<p><strong>AppSync Unified</strong> (from <code>cydia.akemi.ai</code>). On iOS 13 it is what lets a
+fakesigned binary launch <em>and</em> what makes APNs push work for it. Without AppSync the app still
+runs, but only in the foreground.</p></div>
+<div class="card"><h2>After installing</h2>
+<ul>
+<li>Respring, then open Signal and register your number as normal.</li>
+<li>Allow notifications; the push prompt must be accepted for background delivery.</li>
+<li>Disable the keep&#8209;alive daemon with
+<code>touch /var/mobile/Library/Preferences/com.justin.signalkeepalive.disabled</code>.</li>
+</ul>
+<p class="warn">Settings live under Signal &rsaquo; Settings &rsaquo; Linked Devices / Backup as usual.
+Calls work but are the most version&#8209;sensitive part of any old client.</p></div>
+</body></html>

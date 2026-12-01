@@ -65,7 +65,13 @@ jobs:
         run: |
           set -o pipefail
           WORK=$PWD
-          bundle exec xcodebuild \
+          # Xcode 16 intermittently schedules a pod before its dependency's framework
+          # exists ("no such module 'SwiftProtobuf'"). Retry: each pass is incremental
+          # and carries the previously built frameworks forward.
+          for attempt in 1 2 3 4; do
+            echo "=== archive attempt $attempt ==="
+            set +e
+            bundle exec xcodebuild \
             -workspace Signal.xcworkspace -scheme Signal -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' \
             -archivePath "$WORK/build/Signal.xcarchive" -derivedDataPath "$WORK/build/dd" \
@@ -74,7 +80,18 @@ jobs:
             CLANG_WARN_NON_MODULAR_INCLUDE_IN_FRAMEWORK_MODULE=NO \
             GCC_TREAT_WARNINGS_AS_ERRORS=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=NO \
             ENABLE_USER_SCRIPT_SANDBOXING=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO \
-            archive 2>&1 | tee "$WORK/build.log" | tail -60
+            archive > "$WORK/build.log" 2>&1
+            rc=$?
+            set -e
+            tail -40 "$WORK/build.log"
+            if [ $rc -eq 0 ]; then echo "ARCHIVE OK"; break; fi
+            if grep -qE "no such module|KeyboardInterrupt" "$WORK/build.log"; then
+              echo "transient module-ordering failure, retrying"
+              continue
+            fi
+            echo "hard failure"; exit $rc
+          done
+          [ $rc -eq 0 ] || { echo "archive never succeeded"; exit 1; }
 
       - name: Upload raw log
         if: always()

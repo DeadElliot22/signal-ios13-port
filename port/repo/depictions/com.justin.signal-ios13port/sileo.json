@@ -1,0 +1,45 @@
+{
+  "class": "PackageHeaderView",
+  "tabs": [
+    {
+      "class": "PackageButtonView",
+      "label": "Repo",
+      "action": "https://github.com/DeadElliot22/signal-ios13-port"
+    }
+  ],
+  "views": [
+    {
+      "class": "PackageHeaderView",
+      "title": "Signal (iOS 13 Port)",
+      "subtitle": "7.96.0 \u00b7 iOS 13.0\u201313.7 \u00b7 arm64"
+    },
+    {
+      "class": "PackageDescriptionView",
+      "markdown": "Signal 7.5.0.11 rebuilt from source for iOS 13, with the server version gate and the 90-day expiry both permanently disabled. Requires AppSync Unified for push."
+    },
+    {
+      "class": "PackageSeparatorView"
+    },
+    {
+      "class": "PackageTextTableView",
+      "rows": [
+        {
+          "title": "Server gate",
+          "value": "reported as 7.96.0.1377"
+        },
+        {
+          "title": "Expiry",
+          "value": "disabled in code"
+        },
+        {
+          "title": "Push",
+          "value": "APNs + VoIP entitlements"
+        },
+        {
+          "title": "Keep-alive",
+          "value": "optional daemon"
+        }
+      ]
+    }
+  ]
+}
