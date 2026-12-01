@@ -132,12 +132,12 @@ def port_fix_module_search_paths(installer)
       paths = build_configuration.build_settings['FRAMEWORK_SEARCH_PATHS'] || '$(inherited)'
       unless paths.include?('SwiftProtobuf')
         build_configuration.build_settings['FRAMEWORK_SEARCH_PATHS'] =
-          paths + ' "$(PODS_CONFIGURATION_BUILD_DIR)/SwiftProtobuf"'
+          paths + ' "$(BUILD_DIR)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)/SwiftProtobuf"'
       end
       swift_paths = build_configuration.build_settings['SWIFT_INCLUDE_PATHS'] || '$(inherited)'
       unless swift_paths.include?('SwiftProtobuf')
         build_configuration.build_settings['SWIFT_INCLUDE_PATHS'] =
-          swift_paths + ' "$(PODS_CONFIGURATION_BUILD_DIR)/SwiftProtobuf"'
+          swift_paths + ' "$(BUILD_DIR)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)/SwiftProtobuf"'
       end
     end
   end
