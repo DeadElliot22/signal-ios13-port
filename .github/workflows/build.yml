@@ -62,6 +62,12 @@ jobs:
           done
           [ "${ok:-0}" = 1 ] || { echo "could not fetch RingRTC prebuild"; exit 1; }
           ls Pods/SignalRingRTC/out/release | head
+          # SignalRingRTC's own copy phase lands after the link that needs it on a clean
+          # build, so stage WebRTC into the archive products dir up front.
+          XCD="$PWD/build/dd/Build/Intermediates.noindex/ArchiveIntermediates/Signal/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/SignalRingRTC/WebRTC"
+          mkdir -p "$XCD"
+          cp -R Pods/SignalRingRTC/out/release/WebRTC.xcframework/ios-arm64/. "$XCD/" || true
+          ls "$XCD" | head
 
       - name: Prebuild SwiftProtobuf (Xcode 16 module-ordering workaround)
         run: |
@@ -110,6 +116,8 @@ jobs:
               rm -rf "$WORK/build/dd/ModuleCache.noindex"
               rm -rf "$WORK/build/dd/Build/Intermediates.noindex/ArchiveIntermediates/Signal/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/MobileCoinMinimal.build"
               rm -rf "$WORK/build/dd/Build/Intermediates.noindex/ArchiveIntermediates/Signal/BuildProductsPath/Release-iphoneos/MobileCoinMinimal"
+              XCD="$WORK/build/dd/Build/Intermediates.noindex/ArchiveIntermediates/Signal/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/SignalRingRTC/WebRTC"
+              mkdir -p "$XCD"; cp -R "$WORK/Pods/SignalRingRTC/out/release/WebRTC.xcframework/ios-arm64/." "$XCD/" || true
               sleep 10
               continue
             fi
