@@ -120,6 +120,27 @@ post_install do |installer|
   disable_non_development_pod_warnings(installer)
   fix_ringrtc_project_symlink(installer)
   copy_acknowledgements
+  port_fix_module_search_paths(installer)
+end
+
+# PORT(iOS13): Xcode 16 does not hand transitive pod frameworks to Swift targets
+# (MobileCoinMinimal imports SwiftProtobuf but is compiled without the path, giving
+# "no such module 'SwiftProtobuf'"). Add the sibling build dir to every pod target.
+def port_fix_module_search_paths(installer)
+  installer.pods_project.targets.each do |target|
+    target.build_configurations.each do |build_configuration|
+      paths = build_configuration.build_settings['FRAMEWORK_SEARCH_PATHS'] || '$(inherited)'
+      unless paths.include?('SwiftProtobuf')
+        build_configuration.build_settings['FRAMEWORK_SEARCH_PATHS'] =
+          paths + ' "$(PODS_CONFIGURATION_BUILD_DIR)/SwiftProtobuf"'
+      end
+      swift_paths = build_configuration.build_settings['SWIFT_INCLUDE_PATHS'] || '$(inherited)'
+      unless swift_paths.include?('SwiftProtobuf')
+        build_configuration.build_settings['SWIFT_INCLUDE_PATHS'] =
+          swift_paths + ' "$(PODS_CONFIGURATION_BUILD_DIR)/SwiftProtobuf"'
+      end
+    end
+  end
 end
 
 # Works around CocoaPods behavior designed for static libraries.
