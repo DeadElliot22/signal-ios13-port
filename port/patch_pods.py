@@ -89,7 +89,9 @@ def fix_xcconfigs(root="Pods"):
     if not pods:
         print("no pods found for xcconfig fix")
         return 1
-    paths = " ".join('"${PODS_CONFIGURATION_BUILD_DIR}/%s"' % n for n in pods)
+    # NB: the archive config is named "App Store Release", so $(CONFIGURATION) resolves to a
+    # directory the Pods project never builds into. The pods always build under Release.
+    paths = " ".join('"$(BUILD_DIR)/Release$(EFFECTIVE_PLATFORM_NAME)/%s"' % n for n in pods)
     patched = 0
     for target in APP_TARGETS:
         for cfg in glob.glob(os.path.join(support, "Pods-%s" % target, "*.xcconfig")):
