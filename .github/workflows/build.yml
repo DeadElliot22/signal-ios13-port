@@ -86,8 +86,10 @@ jobs:
             set -e
             tail -40 "$WORK/build.log"
             if [ $rc -eq 0 ]; then echo "ARCHIVE OK"; break; fi
-            if grep -qE "no such module|KeyboardInterrupt" "$WORK/build.log"; then
+            if grep -qE "no such module|could not build Objective-C module|file not found|KeyboardInterrupt" "$WORK/build.log"; then
+              cp "$WORK/build.log" "$WORK/build-attempt-$attempt.log"
               echo "transient module-ordering failure, retrying"
+              sleep 10
               continue
             fi
             echo "hard failure"; exit $rc
@@ -99,7 +101,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: build-log-${{ github.run_number }}
-          path: build.log
+          path: |
+            build.log
+            build-attempt-*.log
           if-no-files-found: ignore
 
       - name: Post-process and sign
