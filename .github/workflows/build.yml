@@ -49,7 +49,8 @@ jobs:
       - name: Pods
         run: |
           set -o pipefail
-          bundle exec pod install --verbose 2>&1 | tail -80
+          bundle exec pod install --verbose 2>&1 | tail -40
+          python3 port/patch_pods.py Pods
 
       - name: Prebuild SwiftProtobuf (Xcode 16 module-ordering workaround)
         run: |
