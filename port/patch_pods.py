@@ -96,6 +96,9 @@ def fix_xcconfigs(root="Pods"):
     # framework exists while the app targets compile.
     staged = '"$(BUILD_DIR)/../IntermediateBuildFilesPath/UninstalledProducts/iphoneos"'
     paths = staged + " " + " ".join('"$(BUILD_DIR)/Release$(EFFECTIVE_PLATFORM_NAME)/%s"' % n for n in pods)
+    # RingRTC's WebRTC is an xcframework processed into its own intermediate dir; targets
+    # link -framework WebRTC but root-pod paths like this are not in their xcconfigs.
+    paths += ' "$(BUILD_DIR)/Release$(EFFECTIVE_PLATFORM_NAME)/XCFrameworkIntermediates/SignalRingRTC/WebRTC"' 
     patched = 0
     for target in APP_TARGETS:
         for cfg in glob.glob(os.path.join(support, "Pods-%s" % target, "*.xcconfig")):
