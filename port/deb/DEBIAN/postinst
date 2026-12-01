@@ -1,0 +1,24 @@
+#!/bin/sh
+set -e
+APP=/Applications/Signal.app
+if [ -d "$APP" ]; then
+  chown -R mobile:mobile "$APP"
+  find "$APP" -type d -exec chmod 755 {} \;
+  find "$APP" -type f -exec chmod 644 {} \;
+  chmod 755 "$APP/Signal"
+  chmod 755 "$APP/PlugIns/SignalNSE.appex/SignalNSE" 2>/dev/null || true
+  chmod 755 "$APP/PlugIns/SignalShareExtension.appex/SignalShareExtension" 2>/dev/null || true
+  chmod 755 "$APP/Frameworks/"*.framework/* 2>/dev/null || true
+fi
+chown mobile:mobile /usr/libexec/signalkeepalive.sh
+chmod 755 /usr/libexec/signalkeepalive.sh
+chown root:wheel /Library/LaunchDaemons/com.justin.signalkeepalive.plist
+chmod 644 /Library/LaunchDaemons/com.justin.signalkeepalive.plist
+# app-group shared container (best effort; installd usually creates it on launch)
+mkdir -p /var/mobile/Containers/Shared/AppGroup 2>/dev/null || true
+if [ -x /usr/bin/uicache ]; then uicache -p "$APP" >/dev/null 2>&1 || true; fi
+launchctl unload /Library/LaunchDaemons/com.justin.signalkeepalive.plist 2>/dev/null || true
+launchctl load /Library/LaunchDaemons/com.justin.signalkeepalive.plist 2>/dev/null || true
+killall -9 SpringBoard 2>/dev/null || true
+echo "Signal installed. Enable AppSync Unified + sign in, then open Signal once."
+exit 0

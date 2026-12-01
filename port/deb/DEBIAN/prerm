@@ -1,0 +1,3 @@
+#!/bin/sh
+launchctl unload /Library/LaunchDaemons/com.justin.signalkeepalive.plist 2>/dev/null || true
+exit 0

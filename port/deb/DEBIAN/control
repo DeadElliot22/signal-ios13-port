@@ -1,0 +1,18 @@
+Package: com.justin.signal-ios13port
+Name: Signal (iOS 13 Port)
+Version: 7.96.0-1
+Architecture: iphoneos-arm
+Description: Signal rebuilt from open source for iOS 13, with the server kill switch neutralised.
+ Signal 7.5.0.11 (the last upstream release that supports iOS 13) rebuilt from
+ source, fakesigned, with:
+  * the 90-day build-expiry defeated in code (never needs re-patching),
+  * the client version Signal's servers gate on reported as 7.96.0.1377,
+  * App Store push entitlements so APNs works through AppSync Unified,
+  * background modes enabled and an optional keep-alive daemon.
+ MainRepo: https://github.com/DeadElliot22/signal-ios13-port
+Homepage: https://github.com/DeadElliot22/signal-ios13-port
+Maintainer: justin
+Author: Signal Messenger LLC (AGPL-3.0); port by justin
+Section: Social
+Depends: firmware (>= 13.0)
+Priority: optional
