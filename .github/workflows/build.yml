@@ -87,8 +87,13 @@ jobs:
             tail -40 "$WORK/build.log"
             if [ $rc -eq 0 ]; then echo "ARCHIVE OK"; break; fi
             if grep -qE "no such module|could not build Objective-C module|file not found|KeyboardInterrupt" "$WORK/build.log"; then
-              cp "$WORK/build.log" "$WORK/build-attempt-$attempt.log"
-              echo "transient module-ordering failure, retrying"
+              cp "$WORK/build.log" "$WORK/build-log-attempt-$attempt.txt"
+              echo "transient module failure, clearing module cache and retrying"
+              # a killed attempt leaves a half-built module behind; Xcode then bellieves
+              # it is up to date and re-reports "no such module" forever
+              rm -rf "$WORK/build/dd/ModuleCache.noindex"
+              rm -rf "$WORK/build/dd/Build/Intermediates.noindex/ArchiveIntermediates/Signal/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/MobileCoinMinimal.build"
+              rm -rf "$WORK/build/dd/Build/Intermediates.noindex/ArchiveIntermediates/Signal/BuildProductsPath/Release-iphoneos/MobileCoinMinimal"
               sleep 10
               continue
             fi
@@ -103,7 +108,7 @@ jobs:
           name: build-log-${{ github.run_number }}
           path: |
             build.log
-            build-attempt-*.log
+            build-log-attempt-*.txt
           if-no-files-found: ignore
 
       - name: Post-process and sign
