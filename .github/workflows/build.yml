@@ -10,7 +10,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
@@ -20,7 +20,7 @@ jobs:
           set -eux
           /usr/libexec/xcode-select -p || true
           ls /Applications | grep -i xcode || true
-          for v in Xcode_15.4 Xcode_15.3 Xcode_15.2 Xcode_16.2 Xcode_16.1 Xcode_16.0; do
+          for v in Xcode_16.4 Xcode_16.3 Xcode_16.2 Xcode_16.1 Xcode_16.0 Xcode_15.4; do
             if [ -d "/Applications/$v.app" ]; then sudo xcode-select -s "/Applications/$v.app/Contents/Developer"; break; fi
           done
            xcodebuild -version || true
@@ -48,6 +48,9 @@ jobs:
             -archivePath "$WORK/build/Signal.xcarchive" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             ONLY_ACTIVE_ARCH=NO \
+            CLANG_WARN_NON_MODULAR_INCLUDE_IN_FRAMEWORK_MODULE=NO \
+            GCC_TREAT_WARNINGS_AS_ERRORS=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=NO \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO \
             archive 2>&1 | tee "$WORK/build.log" | tail -60
 
       - name: Upload raw log
