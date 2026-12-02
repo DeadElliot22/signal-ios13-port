@@ -204,6 +204,21 @@ jobs:
           find "$APP/PlugIns" -maxdepth 2 -name "_CodeSignature" -prune -exec rm -rf {} + || true
           find "$APP/PlugIns" -maxdepth 2 -name "embedded.mobileprovision" -delete || true
 
+          # iOS 13 has a Swift 5.1 runtime: symbols like swift_getTypeByMangledName resolve to
+          # null and crash (SIGSEGV at 0x0). ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES did not
+          # produce the back-deployed libs, so copy exactly what the binaries need.
+          TC="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain"
+          SCAN=(--scan-executable "$APP/Signal")
+          for ext in "$APP"/PlugIns/*.appex/*; do [ -f "$ext" ] && SCAN+=(--scan-executable "$ext"); done
+          "$TC/usr/bin/swift-stdlib-tool" --copy "${SCAN[@]}" \
+            --destination "$APP/Frameworks" --platform iphoneos --toolchain "$TC" || true
+          for exe in "$APP/Signal" "$APP"/PlugIns/*.appex/*; do
+            [ -f "$exe" ] || continue
+            otool -l "$exe" | grep -q "@executable_path/Frameworks" || \
+              install_name_tool -add_rpath @executable_path/Frameworks "$exe" || true
+          done
+          ls "$APP/Frameworks" | grep -c "^libswift" || true
+
           # ad-hoc sign innermost first: frameworks AND loose dylibs, then extensions, then the app.
           # PORT: *.dylib matters. Xcode embeds the back-deployed libswift_Concurrency.dylib
           # (iOS 13 has no system copy) with a non-ad-hoc toolchain signature. Odyssey's amfid
