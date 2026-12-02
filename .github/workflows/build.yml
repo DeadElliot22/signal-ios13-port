@@ -215,8 +215,9 @@ jobs:
           echo "--- how does the binary reference libswiftCore? ---"
           otool -L "$APP/Signal" | grep -iE "libswift" | head -8 || true
           echo "--- candidate dirs ---"
-          for d in "$TC/usr/lib/swift/iphoneos" "$SDKROOT/usr/lib/swift" \
-                   "$(xcode-select -p)/Platforms/iPhoneOS.platform/Developer/lib/swift/iphoneos"; do
+          for d in "$TC/usr/lib/swift/iphoneos" "${SDKROOT:-}/usr/lib/swift" \
+                   "$(xcode-select -p)/Platforms/iPhoneOS.platform/Developer/lib/swift/iphoneos" \
+                   "$TC/usr/lib/swift-5.5/iphoneos"; do
             echo "[$d]"; ls "$d" 2>/dev/null | head -4
           done
           CORE=$(find /Applications/Xcode*.app -name libswiftCore.dylib 2>/dev/null | head -1)
