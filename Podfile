@@ -118,7 +118,13 @@ post_install do |installer|
   strip_valid_archs(installer)
   update_frameworks_script(installer)
   disable_non_development_pod_warnings(installer)
-  fix_ringrtc_project_symlink(installer)
+  # PORT(iOS13): this inspects the RingRTC prebuild, which on a cold cache has not been
+  # extracted yet (that happens in a later CI step). Skip instead of aborting the install.
+  begin
+    fix_ringrtc_project_symlink(installer)
+  rescue StandardError => e
+    puts "PORT: skipped ringrtc symlink fix (#{e.class})"
+  end
   copy_acknowledgements
   port_fix_module_search_paths(installer)
   port_fix_app_search_paths(installer)
