@@ -226,13 +226,20 @@ jobs:
           if [ -n "$CORE" ]; then
             cp -f "$(dirname "$CORE")"/libswift*.dylib "$APP/Frameworks"/ || true
             # the binaries reference the OS copies absolutely; repoint at our bundle
-            for exe in "$APP/Signal" "$APP"/PlugIns/*.appex/*; do
-              [ -f "$exe" ] || continue
+            # every Mach-O in the bundle needs this — frameworks included, otherwise they
+            # still bind to the phone's 5.1 libswiftCore and SIGSEGV on new runtime symbols
+            find "$APP" -type f -perm -u+x ! -name "*.dylib" -print0 |
+              xargs -0 -I{} sh -c 'file "{}" | grep -q Mach-O && echo "{}"' > /tmp/machos.txt || true
+            find "$APP"/Frameworks -maxdepth 2 -name "*.dylib" >> /tmp/machos.txt 2>/dev/null || true
+            while read -r exe; do
               for lib in "$APP/Frameworks"/libswift*.dylib; do
-                install_name_tool -change "/usr/lib/swift/$(basename "$lib")" \
+                install_name_tool -change "/usxrett/lib/swift/$(basename "$lib")" \
+                  "@rpath/$(basename "$lib")" "$exe" 2>/dev/null ||
+                install_name_tool -change "/usr/lib/swift/$(basename "$lib")"" \
                   "@rpath/$(basename "$lib")" "$exe" 2>/dev/null || true
               done
-            done
+            done < /tmp/machos.txt
+            echo "machos repointed: $(wc -l < /tmp/machos.txt)"
           fi
           ls "$APP/Frameworks" | grep -c "^libswift" || true
           for exe in "$APP/Signal" "$APP"/PlugIns/*.appex/*; do
