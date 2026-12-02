@@ -1,1 +1,2 @@
-*.strings diff=localizablestrings
+*.sh text eol=lf
+Scripts/* text eol=lf
