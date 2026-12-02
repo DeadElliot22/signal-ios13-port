@@ -120,7 +120,14 @@ jobs:
             rc=$?
             set -e
             tail -40 "$WORK/build.log"
-            if [ $rc -eq 0 ]; then echo "ARCHIVE OK"; break; fi
+            if [ $rc -eq 0 ]; then
+              echo "ARCHIVE OK"
+              # the fully assembled app (with embedded extensions) only exists inside the
+              # build tree, so snapshot it before xcodebuild tears the tree down
+              STAGED="$WORK/build/dd/Build/Intermediates.noindex/ArchiveIntermediates/Signal/InstallationBuildProductsLocation/Applications/Signal.app"
+              if [ -d "$STAGED" ]; then rm -rf "$WORK/app-staged"; cp -R "$STAGED" "$WORK/app-staged"; echo "staged app captured"; fi
+              break
+            fi
             if grep -qE "no such module|could not build Objective-C module|file not found|KeyboardInterrupt|framework 'WebRTC' not found|linker command failed" "$WORK/build.log"; then
               cp "$WORK/build.log" "$WORK/build-log-attempt-$attempt.txt"
               echo "transient module failure, clearing module cache and retrying"
@@ -154,7 +161,8 @@ jobs:
         run: |
           set -eux
           ROOT=$PWD
-          APP="$PWD/build/dd/Build/Intermediates.noindex/ArchiveIntermediates/Signal/InstallationBuildProductsLocation/Applications/Signal.app"
+          APP="$PWD/app-staged"
+          [ -d "$APP" ] || APP="$PWD/build/Signal.xcarchive/Products/Applications/Signal.app"
           ls "$APP"
           rm -rf "$APP/_CodeSignature" "$APP/embedded.mobileprovision" "$APP/SC_Info"
           # The CocoaPods embed phase is neutered (see port/patch_pods.py), so embed the
