@@ -138,6 +138,7 @@ jobs:
       - name: Post-process and sign
         run: |
           set -eux
+          ROOT=$PWD
           APP="$PWD/build/Signal.xcarchive/Products/Applications/Signal.app"
           ls "$APP"
           rm -rf "$APP/_CodeSignature" "$APP/embedded.mobileprovision" "$APP/SC_Info"
@@ -192,7 +193,7 @@ jobs:
 
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
-          cd ..
+          cd "$ROOT"
           # --- artifact assertions: this must load on iOS 13.2.3 / arm64 ---
           python3 - "$APP" <<'PY'
           import plistlib, sys, subprocess, json
@@ -225,7 +226,7 @@ jobs:
           print("FAILURES:", fail or "none")
           sys.exit(1 if fail else 0)
           PY
-          cd out
+          cd "$ROOT/out"
           zip -qry "Signal-iOS13-port-${{ github.run_number }}.ipa" Payload
           ls -la
 
