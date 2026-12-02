@@ -29,6 +29,8 @@ while true; do
     if launch; then
       echo "$(date) relaunched $APPID" >> "$LOG"
       echo "$NOW" > "$FILE"
+    else
+      echo "$(date) relaunch failed (locked?)" >> "$LOG"
     fi
   fi
 done
