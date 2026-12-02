@@ -143,3 +143,29 @@ installed from Sileo/Filza/zebra as a rootful tweak, with no 7-day certificate.
   re-run the build with a newer `report_as`.
 - Calls (RingRTC 2.39.2) work but are the most version-sensitive part.
 - Backup/device-transfer paths assume recent iOS APIs; they're untested here.
+
+## Runtime-compatibility patches (iOS 13 vs a 2026 toolchain)
+
+The build toolchain is Xcode 16.4, whose Swift is far newer than iOS 13's runtime. Three
+things are needed for the app to survive dyld and the first launch:
+
+- **Back-deployed Swift stdlib must be embedded and re-pointed.** The binaries link
+  `/usr/lib/swift/libswiftCore.dylib` etc. absolutely; on iOS 13 those are the 5.1 copies
+  and lack symbols like `swift_getTypeByMangledName` (SIGSEGV at 0x0). Post-processing
+  copies the stdlib out of the *other* Xcode on the runner (16.1 still ships it) and
+  rewrites every such load command to `@rpath/…`, then signs each dylib.
+- **Every embedded Mach-O must be ad-hoc signed.** Frameworks were signed but loose
+  dylibs were not, so AMFI rejected the concurrency dylib and its weak load vanished.
+- **Frameworks need `CFBundleIdentifier`.** Pods built as development pods can ship an
+  Info.plist without one; installd refuses the whole bundle (`MissingBundleIdentifier`)
+  and UIKit aborts at launch (SIGABRT in GraphicsServices). Identifiers are injected
+  before signing.
+
+`MinimumOSVersion` is 13.0, so nothing new is used beyond it; keep the `arm64` filter.
+
+### Testing note
+
+`FBSOpenApplicationErrorDomain code 7 (Locked)`. While the phone is locked, *nothing*
+launches over USB — `uiopen -b <id>` returns 0 and does nothing, including for Settings
+and Safari. Unlock first, or read `/var/mobile/Library/Logs/signalkeepalive.log`, which
+records each relaunch attempt and whether it failed while locked.
