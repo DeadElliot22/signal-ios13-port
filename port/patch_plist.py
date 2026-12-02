@@ -11,8 +11,14 @@
 import plistlib, sys, datetime
 
 import os
-_env = os.environ.get("REPORT_AS", "7.96.0.1377").split(".")
-REPORT_AS = (_env[0], _env[1] if len(_env) > 1 else "1")
+# REPORT_AS is a full 4-part Signal version "A.B.C.D". Signal reads it back as
+# CFBundleShortVersionString "A.B.C" + "." + CFBundleVersion "D", so split on the
+# LAST dot. (A plain .split(".")[:2] turned 7.96.0.1377 into "7"/"96" -> UA
+# "Signal-iOS/7.96", and an empty workflow input must fall back to the default.)
+_raw = (os.environ.get("REPORT_AS") or "7.96.0.1377").strip()
+if len(_raw.split(".")) != 4 or not all(x.isdigit() for x in _raw.split(".")):
+    sys.exit("REPORT_AS must be a 4-part numeric version like 7.96.0.1377, got %r" % _raw)
+REPORT_AS = tuple(_raw.rsplit(".", 1))
 
 def patch(path, ext_ver=None):
     with open(path, "rb") as f:

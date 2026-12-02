@@ -204,12 +204,17 @@ jobs:
           find "$APP/PlugIns" -maxdepth 2 -name "_CodeSignature" -prune -exec rm -rf {} + || true
           find "$APP/PlugIns" -maxdepth 2 -name "embedded.mobileprovision" -delete || true
 
-          # ad-hoc sign innermost first: frameworks, then extensions, then the app
-          find "$APP/Frameworks" -maxdepth 1 -name "*.framework" -print0 2>/dev/null |
+          # ad-hoc sign innermost first: frameworks AND loose dylibs, then extensions, then the app.
+          # PORT: *.dylib matters. Xcode embeds the back-deployed libswift_Concurrency.dylib
+          # (iOS 13 has no system copy) with a non-ad-hoc toolchain signature. Odyssey's amfid
+          # only gets asked about CS_ADHOC code; anything else with no CMS blob is rejected by
+          # the kernel ("Unrecoverable CT signature issue"), the weak load silently fails,
+          # Swift's Task metadata binds to NULL and the app segfaults right after launch.
+          find "$APP/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -print0 2>/dev/null |
             xargs -0 -I{} codesign -f -s - --timestamp=none {} || true
           for ext in "$APP"/PlugIns/*.appex; do
             [ -d "$ext/Frameworks" ] || continue
-            find "$ext/Frameworks" -maxdepth 1 -name "*.framework" -print0 |
+            find "$ext/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -print0 |
               xargs -0 -I{} codesign -f -s - --timestamp=none {} || true
           done
           codesign -f -s - --timestamp=none --entitlements port/nse.entitlements "$APP/PlugIns/SignalNSE.appex"
@@ -244,7 +249,10 @@ jobs:
           ent = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", app],
                                capture_output=True, text=True)
           blob = ent.stdout + ent.stderr
-          for need in ("aps-environment", "group.org.whispersystems.signal", "pushkit.unrestricted-voip"):
+          # group.org.whispersystems.signal.group is what TSConstants.applicationGroup asks for;
+          # without it containerURL(...) is nil and MainAppContext force-unwraps -> SIGTRAP.
+          for need in ("aps-environment", "<string>group.org.whispersystems.signal.group</string>",
+                       "<string>group.org.whispersystems.signal</string>", "pushkit.unrestricted-voip"):
               if need not in blob:
                   fail.append("missing entitlement: " + need)
           if subprocess.run(["find", app, "-name", "SC_Info"],
@@ -257,6 +265,23 @@ jobs:
           print("rpath deps:", len(wanted), "missing:", missing)
           if missing:
               fail.append("frameworks not embedded: %s" % missing)
+          # every @rpath dylib (e.g. weak libswift_Concurrency) must be embedded too
+          wanted_dylibs = {l.split()[0].split("/")[-1] for l in deps.splitlines() if "@rpath/" in l and l.split()[0].endswith(".dylib")}
+          missing_dylibs = sorted(d for d in wanted_dylibs if d not in have)
+          print("rpath dylibs:", sorted(wanted_dylibs), "missing:", missing_dylibs)
+          if missing_dylibs:
+              fail.append("dylibs not embedded: %s" % missing_dylibs)
+          # every embedded Mach-O must be ad-hoc signed or the kernel refuses it on Odyssey
+          code = [app + "/Signal"]
+          for root in [app] + [app + "/PlugIns/" + e for e in os.listdir(app + "/PlugIns") if e.endswith(".appex")]:
+              fw = root + "/Frameworks"
+              for n in (os.listdir(fw) if os.path.isdir(fw) else []):
+                  code.append(fw + "/" + n)
+          for c in code:
+              info = subprocess.run(["codesign", "-dv", c], capture_output=True, text=True).stderr
+              if "(adhoc)" not in info:
+                  fail.append("not ad-hoc signed: " + os.path.relpath(c, app))
+          print("ad-hoc checked:", len(code))
           print("FAILURES:", fail or "none")
           sys.exit(1 if fail else 0)
           PY

@@ -35,10 +35,79 @@ Signal-iOS/7.96.0.1377 -> 401 (accepted; the spoof target)
    ensured. Signal already ships these; forcing them means a future tag can't regress it.
 3. `port/*.entitlements` — App Store entitlement set with a fixed fake team prefix
    (`JB00000001`): `aps-environment=production`, uninterrupted-VoIP push, shared app
-   group `group.org.whispersystems.signal`, shared keychain group, associated domains.
+   groups `group.org.whispersystems.signal.group` (the one the code uses, see
+   post-mortem below) and `group.org.whispersystems.signal`, shared keychain group,
+   associated domains.
    Push needs these *and* AppSync Unified.
 4. Bundle id is left as `org.whispersystems.signal`, so APNs topics, `signal://` links,
    keychain defaults and the app-group name all match what the server expects.
+
+## Launch-crash post-mortem (Dec 2026)
+
+The first packaged builds installed fine and then died at launch, every time, right
+after `DeviceTransferService launchCleanup()`. It was **not** the version spoof and not
+the `buildDate` patch. There were two independent packaging bugs, and the second only
+showed up once the first was fixed.
+
+### 1. SIGTRAP: app group id mismatch (entitlements)
+
+```
+0 Signal  MainAppContext.appSharedDataDirectoryPath()      brk #1 (force-unwrap of nil)
+1 Signal  @objc thunk for the above
+2 SignalServiceKit  +[OWSFileSystem appSharedDataDirectoryPath]
+```
+`MainAppContext.swift` does
+`FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: TSConstants.applicationGroup)!`.
+`TSConstants.applicationGroup` is `"group." + OWSBundleIDPrefix + ".signal.group"`, i.e.
+**`group.org.whispersystems.signal.group`** (that's upstream's real group, see
+`Signal/Signal-AppStore.entitlements`). The port entitlements only granted
+`group.org.whispersystems.signal`, so the container lookup returned nil and Swift trapped.
+
+Fix: `port/{signal,nse,sae}.entitlements` now grant `group.org.whispersystems.signal.group`
+(the code's group, and where the database lives) and keep `group.org.whispersystems.signal`.
+CI asserts both are present.
+
+### 2. SIGSEGV at 0x0: back-deployed Swift Concurrency never loaded (signing)
+
+Once the group was fixed, launch got further and segfaulted inside libswiftCore under
+`__swift_instantiateConcreteTypeFromMangledName`. The failing mangled type decodes to
+`…<Task<(), any Error>?>`, whose `$sScTMn` (Task descriptor) import was bound to NULL.
+iOS 13 has no system Swift Concurrency, so the app weak-links
+`@rpath/libswift_Concurrency.dylib` and Xcode embeds it in `Frameworks/`. CI's ad-hoc
+re-sign loop only matched `*.framework`, so the dylib kept its toolchain signature
+(no `CS_ADHOC`, no CMS blob). On Odyssey the kernel only hands ad-hoc code to the
+patched amfid, so it refused the dylib outright:
+```
+AMFI: '/Applications/Signal.app/Frameworks/libswift_Concurrency.dylib': Unrecoverable CT signature issue, bailing out.
+```
+The load is weak, so dyld carried on silently. That's why there's no dyld error, only a
+NULL deref later. (Procursus `ldid -S` on the device does *not* fix it: ldid doesn't set
+`CS_ADHOC` either. It has to be `codesign -s -`.)
+
+Fix: CI signs `*.dylib` as well as `*.framework` in every `Frameworks/` dir. CI now fails the
+build if any embedded Mach-O lacks `(adhoc)`, or if an `@rpath/*.dylib` dependency isn't embedded.
+
+Caveat: after a crash, Signal's own guard shows "Signal crashed last launch" on the next
+launch (`preflightError: lastAppLaunchCrashed`) and stays up *without* running the normal
+launch. "The process stayed alive" is therefore not proof. Check the log for
+`launchApp`/onboarding and the absence of that preflight line.
+
+### Smaller fixes found on the way
+
+- `port/patch_plist.py`: the `REPORT_AS` split kept only the first two dot-fields
+  (`7.96.0.1377` became `"7"`/`"96"`, so the UA read `Signal-iOS/7.96`). It now splits on the last dot,
+  falls back to the default for an empty workflow input, and refuses non-4-part values.
+  The `report_as=7.5.0.11` bisect run was built with this bug (it reported `7.5`), so its result says
+  nothing about the spoof.
+- Keepalive (`signalkeepalive.sh`): this device's `uiopen` needs `--bundleid`. A bare
+  `uiopen <id>` exits 0 and does nothing, so the daemon never relaunched anything.
+  Manual launch: `uiopen --bundleid org.whispersystems.signal`.
+
+### Debugging without a Mac
+
+`atos` isn't available on Windows. The SignalServiceKit symbol table (ObjC + exported Swift)
+plus a capstone disassembly around the PC was enough to name frames. Device syslog
+(`pymobiledevice3 syslog live`) is what showed the AMFI rejection. The `.ips` alone never would have.
 
 ## Build
 

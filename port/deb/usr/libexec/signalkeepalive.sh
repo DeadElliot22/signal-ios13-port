@@ -9,11 +9,11 @@ mkdir -p /var/mobile/Library/Logs; touch "$LOG"; chown mobile:mobile "$LOG" 2>/d
 
 running() { pgrep -f "Signal.app/Signal" >/dev/null 2>&1; }
 
-# uiopen is present on this device; open/sblaunch are not
+# uiopen is present on this device; open/sblaunch are not.
+# It needs --bundleid: a bare "uiopen <id>" exits 0 and launches nothing.
 launch() {
-  /usr/bin/uiopen "$APPID" >/dev/null 2>&1 && return 0
-  /bin/su mobile -c "/usr/bin/uiopen $APPID" >/dev/null 2>&1 && return 0
-  return 1
+  /usr/bin/uiopen --bundleid "$APPID" >/dev/null 2>&1 || return 1
+  sleep 5; running
 }
 
 while true; do
