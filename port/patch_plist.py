@@ -40,5 +40,33 @@ def patch(path, ext_ver=None):
         plistlib.dump(p, f)
     print("patched", path, "->", p["CFBundleShortVersionString"], p["CFBundleVersion"])
 
+
+def fix_framework_identifiers(app):
+    """Frameworks built from dev pods can ship an Info.plist with no CFBundleIdentifier;
+    installd rejects the whole bundle for it and UIKit aborts at launch (SIGABRT in
+    GraphicsServices). Give every framework a stable identifier."""
+    import glob, os as _os
+    fixed = 0
+    for plist in glob.glob(_os.path.join(app, "**", "*.framework", "Info.plist"), recursive=True):
+        try:
+            with open(plist, "rb") as f:
+                d = plistlib.load(f)
+        except Exception as e:
+            print("unreadable", plist, e)
+            continue
+        if d.get("CFBundleIdentifier"):
+            continue
+        name = _os.path.basename(_os.path.dirname(plist))[:-len(".framework")]
+        d["CFBundleIdentifier"] = "org.whispersystems.signal.framework." + name
+        _os.chmod(plist, 0o644)
+        with open(plist, "wb") as f:
+            plistlib.dump(d, f)
+        fixed += 1
+        print("identifier injected:", name)
+    print("frameworks fixed:", fixed)
+    return 0
+
 if __name__ == "__main__":
+    if sys.argv[1] == "--frameworks":
+        sys.exit(fix_framework_identifiers(sys.argv[2]))
     patch(sys.argv[1])

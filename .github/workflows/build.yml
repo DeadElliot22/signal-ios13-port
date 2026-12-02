@@ -197,6 +197,7 @@ jobs:
             fi
           done
           ls "$APP/Frameworks" | head -30
+          python3 port/patch_plist.py --frameworks "$APP"
           python3 port/patch_plist.py "$APP/Info.plist"
           python3 port/patch_plist.py "$APP/PlugIns/SignalNSE.appex/Info.plist"
           python3 port/patch_plist.py "$APP/PlugIns/SignalShareExtension.appex/Info.plist"
