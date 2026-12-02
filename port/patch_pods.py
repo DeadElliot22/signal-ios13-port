@@ -32,7 +32,7 @@ PATCHES = [
                     if let nextRoundTargetBlockCount = nextRoundTargetBlockCountRaw {""",
     ),
     (
-        "PORT: failure may be erased to Error",
+        "PORT: the failure type is erased",
         """                case .failure(let error):
                     completion(.failure(error))""",
         """                case .failure(let error):
