@@ -9,6 +9,7 @@ if [ -d "$APP" ]; then
   chmod 755 "$APP/PlugIns/SignalNSE.appex/SignalNSE" 2>/dev/null || true
   chmod 755 "$APP/PlugIns/SignalShareExtension.appex/SignalShareExtension" 2>/dev/null || true
   chmod 755 "$APP/Frameworks/"*.framework/* 2>/dev/null || true
+  chmod 755 "$APP/Frameworks/"*.dylib 2>/dev/null || true
 fi
 chown mobile:mobile /usr/libexec/signalkeepalive.sh
 chmod 755 /usr/libexec/signalkeepalive.sh
