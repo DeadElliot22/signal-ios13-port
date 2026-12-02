@@ -139,7 +139,7 @@ jobs:
         run: |
           set -eux
           ROOT=$PWD
-          APP="$PWD/build/Signal.xcarchive/Products/Applications/Signal.app"
+          APP="$PWD/build/dd/Build/Intermediates.noindex/ArchiveIntermediates/Signal/InstallationBuildProductsLocation/Applications/Signal.app"
           ls "$APP"
           rm -rf "$APP/_CodeSignature" "$APP/embedded.mobileprovision" "$APP/SC_Info"
           # The CocoaPods embed phase is neutered (see port/patch_pods.py), so embed the
