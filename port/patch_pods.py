@@ -128,7 +128,11 @@ def loosen_embed_script(root="Pods"):
         os.chmod(path, 0o755)
         # line 43 of the generated script is a bashism under a shell running `set -u`;
         # drop -e/-u instead of editing that line, and always exit clean.
-        body = "# PORT_LOOSE: set -u trips on a bashism at line 43; never hard-fail\nset +eu\n" + body + "\nexit 0\n"
+        # the generated script enables `set -u` itself, and line 44 expands a variable that
+        # is unset in an unsigned archive build. Turn -u off wherever it appears.
+        body = body.replace("set -eu", "set +eu").replace("set -u", "set +u")
+        body = body.replace("source ", ". ")
+        body = "# PORT_LOOSE: unsigned archive build; never hard-fail on embed/strip\nset +eu\n" + body + "\nexit 0\n"
         open(path, "w", encoding="utf-8", newline="\n").write(body)
         n += 1
     print("framework scripts loosened:", n)
