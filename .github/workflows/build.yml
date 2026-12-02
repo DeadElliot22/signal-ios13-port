@@ -89,7 +89,7 @@ jobs:
           bundle exec xcodebuild -project Pods/Pods.xcodeproj -target SwiftProtobuf \
             -configuration Release -sdk iphoneos -derivedDataPath "$WORK/build/dd" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            SWIFT_ENABLE_EXPLICIT_MODULES=NO \
+            SWIFT_ENABLE_EXPLICIT_MODULES=NO ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES=YES \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build 2>&1 | tail -15 || true
 
       - name: Build
@@ -268,6 +268,8 @@ jobs:
           # every @rpath dylib (e.g. weak libswift_Concurrency) must be embedded too
           wanted_dylibs = {l.split()[0].split("/")[-1] for l in deps.splitlines() if "@rpath/" in l and l.split()[0].endswith(".dylib")}
           missing_dylibs = sorted(d for d in wanted_dylibs if d not in have)
+          if "libswiftCore.dylib" not in have:
+              fail.append("back-deployed Swift stdlib not embedded (libswiftCore.dylib)")
           print("rpath dylibs:", sorted(wanted_dylibs), "missing:", missing_dylibs)
           if missing_dylibs:
               fail.append("dylibs not embedded: %s" % missing_dylibs)
