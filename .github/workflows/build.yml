@@ -141,6 +141,34 @@ jobs:
           APP="$PWD/build/Signal.xcarchive/Products/Applications/Signal.app"
           ls "$APP"
           rm -rf "$APP/_CodeSignature" "$APP/embedded.mobileprovision" "$APP/SC_Info"
+          # The CocoaPods embed phase is neutered (see port/patch_pods.py), so embed the
+          # pod frameworks here: app-owned SignalUI/SignalServiceKit are already in place.
+          PROD="$PWD/build/dd/Build/Intermediates.noindex/ArchiveIntermediates/Signal/BuildProductsPath/Release-iphoneos"
+          mkdir -p "$APP/Frameworks"
+          for fw in "$PROD"/*.framework; do
+            [ -d "$fw" ] || continue
+            case "$(basename "$fw")" in SignalUI.framework|SignalServiceKit.framework) continue;; esac
+            rsync -a --exclude Headers --exclude PrivateHeaders --exclude Modules "$fw" "$APP/Frameworks/"
+          done
+          if [ -d "$PROD/XCFrameworkIntermediates/SignalRingRTC/WebRTC" ]; then
+            rsync -a --exclude Headers --exclude PrivateHeaders --exclude Modules \
+              "$PROD/XCFrameworkIntermediates/SignalRingRTC/WebRTC/" "$APP/Frameworks/"
+          fi
+          # extensions link the same pods and their embed script is neutered too
+          for ext in "$APP"/PlugIns/*.appex; do
+            [ -d "$ext" ] || continue
+            mkdir -p "$ext/Frameworks"
+            for fw in "$PROD"/*.framework; do
+              [ -d "$fw" ] || continue
+              case "$(basename "$fw")" in SignalUI.framework|SignalServiceKit.framework) continue;; esac
+              rsync -a --exclude Headers --exclude PrivateHeaders --exclude Modules "$fw" "$ext/Frameworks/"
+            done
+            if [ -d "$PROD/XCFrameworkIntermediates/SignalRingRTC/WebRTC" ]; then
+              rsync -a --exclude Headers --exclude PrivateHeaders --exclude Modules \
+                "$PROD/XCFrameworkIntermediates/SignalRingRTC/WebRTC/" "$ext/Frameworks/"
+            fi
+          done
+          ls "$APP/Frameworks" | head -30
           python3 port/patch_plist.py "$APP/Info.plist"
           python3 port/patch_plist.py "$APP/PlugIns/SignalNSE.appex/Info.plist"
           python3 port/patch_plist.py "$APP/PlugIns/SignalShareExtension.appex/Info.plist"
@@ -151,6 +179,11 @@ jobs:
           # ad-hoc sign innermost first: frameworks, then extensions, then the app
           find "$APP/Frameworks" -maxdepth 1 -name "*.framework" -print0 2>/dev/null |
             xargs -0 -I{} codesign -f -s - --timestamp=none {} || true
+          for ext in "$APP"/PlugIns/*.appex; do
+            [ -d "$ext/Frameworks" ] || continue
+            find "$ext/Frameworks" -maxdepth 1 -name "*.framework" -print0 |
+              xargs -0 -I{} codesign -f -s - --timestamp=none {} || true
+          done
           codesign -f -s - --timestamp=none --entitlements port/nse.entitlements "$APP/PlugIns/SignalNSE.appex"
           codesign -f -s - --timestamp=none --entitlements port/sae.entitlements "$APP/PlugIns/SignalShareExtension.appex"
           codesign -f -s - --timestamp=none --entitlements port/signal.entitlements "$APP"

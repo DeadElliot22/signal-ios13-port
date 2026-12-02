@@ -118,26 +118,22 @@ def fix_xcconfigs(root="Pods"):
 
 
 def loosen_embed_script(root="Pods"):
-    """[CP] Embed Pods Frameworks aborts silently in this archive setup; let it continue."""
+    """[CP] Embed Pods Frameworks runs with an empty source path in this archive setup
+    (it rsyncs from "" and fails). Neuter it; frameworks are embedded deterministically
+    by the workflow's post-process step instead."""
     import glob
     n = 0
     for path in glob.glob(os.path.join(root, "Target Support Files", "Pods-*", "Pods-*-frameworks.sh")):
         body = open(path, encoding="utf-8").read()
-        if "PORT_LOOSE" in body:
+        if "PORT_NOOP" in body:
             continue
         os.chmod(path, 0o755)
-        # line 43 of the generated script is a bashism under a shell running `set -u`;
-        # drop -e/-u instead of editing that line, and always exit clean.
-        # the generated script enables `set -u` itself, and line 44 expands a variable that
-        # is unset in an unsigned archive build. Turn -u off wherever it appears.
-        body = body.replace("set -eu", "set +eu").replace("set -u", "set +u")
-        body = body.replace("source ", ". ")
-        body = "# PORT_LOOSE: unsigned archive build; never hard-fail on embed/strip\nset +eu\n" + body + "\nexit 0\n"
-        open(path, "w", encoding="utf-8", newline="\n").write(body)
+        open(path, "w", encoding="utf-8", newline="\n").write(
+            "# PORT_NOOP: see port/patch_pods.py; embedded in post-processing\nexit 0\n"
+            + body.replace("#!/bin/sh", "#!/bin/sh", 1))
         n += 1
-    print("framework scripts loosened:", n)
+    print("framework scripts neutered:", n)
     return 0
-
 
 
 if __name__ == "__main__":
