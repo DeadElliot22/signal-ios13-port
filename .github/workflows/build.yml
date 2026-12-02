@@ -210,8 +210,12 @@ jobs:
           TC="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain"
           SCAN=(--scan-executable "$APP/Signal")
           for ext in "$APP"/PlugIns/*.appex/*; do [ -f "$ext" ] && SCAN+=(--scan-executable "$ext"); done
-          "$TC/usr/bin/swift-stdlib-tool" --copy "${SCAN[@]}" \
-            --destination "$APP/Frameworks" --platform iphoneos --toolchain "$TC" || true
+          # swift-stdlib-tool resolves against the current SDK (Swift 6) and copies nothing,
+          # so take the back-deployed stdlib straight out of the toolchain.
+          SWLIB="$TC/usr/lib/swift/iphoneos"
+          ls "$SWLIB" | head -5 || true
+          cp -f "$SWLIB"/libswift*.dylib "$APP/Frameworks"/ 2>/dev/null || true
+          ls "$APP/Frameworks" | grep -c "^libswift" || true
           for exe in "$APP/Signal" "$APP"/PlugIns/*.appex/*; do
             [ -f "$exe" ] || continue
             otool -l "$exe" | grep -q "@executable_path/Frameworks" || \
