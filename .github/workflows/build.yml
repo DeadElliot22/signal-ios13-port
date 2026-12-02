@@ -214,9 +214,24 @@ jobs:
           # so take the back-deployed stdlib straight out of the toolchain.
           echo "--- how does the binary reference libswiftCore? ---"
           otool -L "$APP/Signal" | grep -iE "libswift" | head -8 || true
-          CORE=$(find "$TC" "$SDKROOT" -name libswiftCore.dylib 2>/dev/null | head -1)
+          echo "--- candidate dirs ---"
+          for d in "$TC/usr/lib/swift/iphoneos" "$SDKROOT/usr/lib/swift" \
+                   "$(xcode-select -p)/Platforms/iPhoneOS.platform/Developer/lib/swift/iphoneos"; do
+            echo "[$d]"; ls "$d" 2>/dev/null | head -4
+          done
+          CORE=$(find /Applications/Xcode*.app -name libswiftCore.dylib 2>/dev/null | head -1)
           echo "found stdlib at: ${CORE:-none}"
-          if [ -n "$CORE" ]; then cp -f "$(dirname "$CORE")"/libswift*.dylib "$APP/Frameworks"/ 2>/dev/null || true; fi
+          if [ -n "$CORE" ]; then
+            cp -f "$(dirname "$CORE")"/libswift*.dylib "$APP/Frameworks"/ || true
+            # the binaries reference the OS copies absolutely; repoint at our bundle
+            for exe in "$APP/Signal" "$APP"/PlugIns/*.appex/*; do
+              [ -f "$exe" ] || continue
+              for lib in "$APP/Frameworks"/libswift*.dylib; do
+                install_name_tool -change "/usr/lib/swift/$(basename "$lib")" \
+                  "@rpath/$(basename "$lib")" "$exe" 2>/dev/null || true
+              done
+            done
+          fi
           ls "$APP/Frameworks" | grep -c "^libswift" || true
           for exe in "$APP/Signal" "$APP"/PlugIns/*.appex/*; do
             [ -f "$exe" ] || continue
