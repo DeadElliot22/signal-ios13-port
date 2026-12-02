@@ -49,7 +49,8 @@ jobs:
       - name: Pods
         run: |
           set -o pipefail
-          bundle exec pod install --verbose 2>&1 | tail -40
+          bundle exec pod install --verbose > pod.log 2>&1 || { echo "POD INSTALL FAILED"; grep -nE "Error|error|Errno|undefined method|NoMethod" pod.log | tail -15; exit 1; }
+          tail -5 pod.log
           python3 port/patch_pods.py Pods
 
       - name: Fetch RingRTC prebuilt (WebRTC + ringrtc)
@@ -133,6 +134,7 @@ jobs:
           path: |
             build.log
             build-log-attempt-*.txt
+            pod.log
           if-no-files-found: ignore
 
       - name: Post-process and sign
