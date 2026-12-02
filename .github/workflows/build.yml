@@ -168,8 +168,10 @@ jobs:
           # The CocoaPods embed phase is neutered (see port/patch_pods.py), so embed the
           # pod frameworks here: app-owned SignalUI/SignalServiceKit are already in place.
           PROD="$PWD/build/dd/Build/Intermediates.noindex/ArchiveIntermediates/Signal/BuildProductsPath/Release-iphoneos"
+          # pods stage into UninstalledProducts; BuildProductsPath only gets some of them
+          UNINST="$PWD/build/dd/Build/Intermediates.noindex/ArchiveIntermediates/Signal/IntermediateBuildFilesPath/UninstalledProducts/iphoneos"
           mkdir -p "$APP/Frameworks"
-          for fw in "$PROD"/*.framework; do
+          for fw in "$PROD"/*.framework "$UNINST"/*.framework; do
             [ -d "$fw" ] || continue
             case "$(basename "$fw")" in SignalUI.framework|SignalServiceKit.framework) continue;; esac
             rsync -a --exclude Headers --exclude PrivateHeaders --exclude Modules "$fw" "$APP/Frameworks/"
@@ -182,7 +184,7 @@ jobs:
           for ext in "$APP"/PlugIns/*.appex; do
             [ -d "$ext" ] || continue
             mkdir -p "$ext/Frameworks"
-            for fw in "$PROD"/*.framework; do
+            for fw in "$PROD"/*.framework "$UNINST"/*.framework; do
               [ -d "$fw" ] || continue
               case "$(basename "$fw")" in SignalUI.framework|SignalServiceKit.framework) continue;; esac
               rsync -a --exclude Headers --exclude PrivateHeaders --exclude Modules "$fw" "$ext/Frameworks/"
@@ -219,7 +221,7 @@ jobs:
           cd "$ROOT"
           # --- artifact assertions: this must load on iOS 13.2.3 / arm64 ---
           python3 - "$APP" <<'PY'
-          import plistlib, sys, subprocess, json
+          import plistlib, sys, subprocess, json, os
           app = sys.argv[1]
           fail = []
           for bundle, allow in [(app, "13.0"), (app+"/PlugIns/SignalNSE.appex", "13.0"),
@@ -246,6 +248,13 @@ jobs:
           if subprocess.run(["find", app, "-name", "SC_Info"],
                             capture_output=True, text=True).stdout.strip():
               fail.append("SC_Info present")
+          deps = subprocess.run(["otool", "-L", app + "/Signal"], capture_output=True, text=True).stdout
+          wanted = {l.split("/")[1].replace(".framework", "") for l in deps.splitlines() if "@rpath/" in l and ".framework/" in l}
+          have = set(os.listdir(app + "/Frameworks")) if os.path.isdir(app + "/Frameworks") else set()
+          missing = sorted(w for w in wanted if w + ".framework" not in have)
+          print("rpath deps:", len(wanted), "missing:", missing)
+          if missing:
+              fail.append("frameworks not embedded: %s" % missing)
           print("FAILURES:", fail or "none")
           sys.exit(1 if fail else 0)
           PY
