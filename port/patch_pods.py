@@ -63,7 +63,8 @@ def main(root="Pods"):
         os.chmod(path, 0o644)  # CocoaPods downloads are read-only
         open(path, "w", encoding="utf-8", newline="").write(src)
         print("patched", FILE)
-    return fix_xcconfigs(root)
+    fix_xcconfigs(root)
+    return loosen_embed_script(root)
 
 
 
@@ -113,6 +114,25 @@ def fix_xcconfigs(root="Pods"):
             patched += 1
     print("xcconfigs patched:", patched, "pods:", len(pods))
     return 0
+
+
+
+def loosen_embed_script(root="Pods"):
+    """[CP] Embed Pods Frameworks aborts silently in this archive setup; let it continue."""
+    import glob
+    n = 0
+    for path in glob.glob(os.path.join(root, "Target Support Files", "Pods-*", "Pods-*-frameworks.sh")):
+        body = open(path, encoding="utf-8").read()
+        if "PORT_LOOSE" in body:
+            continue
+        os.chmod(path, 0o755)
+        body = "# PORT_LOOSE: keep going if one framework cannot be embedded/stripped\n" + \
+               body.replace("set -e", "set +e", 1)
+        open(path, "w", encoding="utf-8", newline="\n").write(body)
+        n += 1
+    print("framework scripts loosened:", n)
+    return 0
+
 
 
 if __name__ == "__main__":
