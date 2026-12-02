@@ -219,9 +219,9 @@ jobs:
           for need in ("aps-environment", "group.org.whispersystems.signal", "pushkit.unrestricted-voip"):
               if need not in blob:
                   fail.append("missing entitlement: " + need)
-          if any(".ipa" not in f for f in []): pass
-          for root, _, files in subprocess.run(["find", app, "-name", "SC_Info"], capture_output=True, text=True).stdout.split("\n")[:1]:
-              pass
+          if subprocess.run(["find", app, "-name", "SC_Info"],
+                            capture_output=True, text=True).stdout.strip():
+              fail.append("SC_Info present")
           print("FAILURES:", fail or "none")
           sys.exit(1 if fail else 0)
           PY
