@@ -158,6 +158,8 @@ jobs:
           if-no-files-found: ignore
 
       - name: Post-process and sign
+        env:
+          REPORT_AS: ${{ github.event.inputs.report_as }}
         run: |
           set -eux
           ROOT=$PWD
@@ -261,6 +263,14 @@ jobs:
           cd "$ROOT/out"
           zip -qry "Signal-iOS13-port-${{ github.run_number }}.ipa" Payload
           ls -la
+
+      - name: Upload dSYM
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsym-${{ github.run_number }}
+          path: build/Signal.xcarchive/dSYMs
+          if-no-files-found: ignore
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4

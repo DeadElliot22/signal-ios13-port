@@ -10,7 +10,9 @@
 """
 import plistlib, sys, datetime
 
-REPORT_AS = ("7.96.0", "1377")
+import os
+_env = os.environ.get("REPORT_AS", "7.96.0.1377").split(".")
+REPORT_AS = (_env[0], _env[1] if len(_env) > 1 else "1")
 
 def patch(path, ext_ver=None):
     with open(path, "rb") as f:
