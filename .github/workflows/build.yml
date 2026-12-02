@@ -212,9 +212,11 @@ jobs:
           for ext in "$APP"/PlugIns/*.appex/*; do [ -f "$ext" ] && SCAN+=(--scan-executable "$ext"); done
           # swift-stdlib-tool resolves against the current SDK (Swift 6) and copies nothing,
           # so take the back-deployed stdlib straight out of the toolchain.
-          SWLIB="$TC/usr/lib/swift/iphoneos"
-          ls "$SWLIB" | head -5 || true
-          cp -f "$SWLIB"/libswift*.dylib "$APP/Frameworks"/ 2>/dev/null || true
+          echo "--- how does the binary reference libswiftCore? ---"
+          otool -L "$APP/Signal" | grep -iE "libswift" | head -8 || true
+          CORE=$(find "$TC" "$SDKROOT" -name libswiftCore.dylib 2>/dev/null | head -1)
+          echo "found stdlib at: ${CORE:-none}"
+          if [ -n "$CORE" ]; then cp -f "$(dirname "$CORE")"/libswift*.dylib "$APP/Frameworks"/ 2>/dev/null || true; fi
           ls "$APP/Frameworks" | grep -c "^libswift" || true
           for exe in "$APP/Signal" "$APP"/PlugIns/*.appex/*; do
             [ -f "$exe" ] || continue
