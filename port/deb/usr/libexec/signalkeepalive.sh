@@ -9,10 +9,10 @@ mkdir -p /var/mobile/Library/Logs; touch "$LOG"; chown mobile:mobile "$LOG" 2>/d
 
 running() { pgrep -f "Signal.app/Signal" >/dev/null 2>&1; }
 
+# uiopen is present on this device; open/sblaunch are not
 launch() {
-  for c in "/usr/bin/open -b $APPID" "/usr/bin/uiopen -b $APPID" "/usr/bin/sblaunch $APPID"; do
-    $c >/dev/null 2>&1 && return 0
-  done
+  /usr/bin/uiopen "$APPID" >/dev/null 2>&1 && return 0
+  /bin/su mobile -c "/usr/bin/uiopen $APPID" >/dev/null 2>&1 && return 0
   return 1
 }
 
