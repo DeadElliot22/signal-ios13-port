@@ -49,8 +49,20 @@ jobs:
       - name: Pods
         run: |
           set -o pipefail
-          bundle exec pod install --verbose > pod.log 2>&1 || { echo "POD INSTALL FAILED"; grep -nE "Error|error|Errno|undefined method|NoMethod" pod.log | tail -15; exit 1; }
-          tail -5 pod.log
+          # CocoaPods' post_install inspects the RingRTC prebuild, which does not exist until
+          # the pod (and thus its fetch script) is installed. So: install, fetch, install again.
+          ok=0
+          for i in 1 2 3; do
+            echo "=== pod install attempt $i ==="
+            if bundle exec pod install --verbose > "pod-$i.log" 2>&1; then ok=1; cp "pod-$i.log" pod.log; break; fi
+            grep -nE "Errno|undefined method|NoMethod|Error" "pod-$i.log" | tail -5
+            if [ -x Pods/SignalRingRTC/bin/set-up-for-cocoapods ]; then
+              ./Pods/SignalRingRTC/bin/set-up-for-cocoapods || true
+            fi
+            sleep 5
+          done
+          [ $ok = 1 ] || { echo "POD INSTALL FAILED"; tail -30 "pod-$i.log"; exit 1; }
+          tail -3 pod.log
           python3 port/patch_pods.py Pods
 
       - name: Fetch RingRTC prebuilt (WebRTC + ringrtc)
@@ -135,6 +147,7 @@ jobs:
             build.log
             build-log-attempt-*.txt
             pod.log
+            pod-*.log
           if-no-files-found: ignore
 
       - name: Post-process and sign
