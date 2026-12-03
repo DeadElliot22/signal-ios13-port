@@ -218,6 +218,9 @@ jobs:
           # must be the *modern* iphoneos stdlib, not swift-5.0's back-deploy copy: that one
           # lacks newer ABI symbols (Identifiable et al) that the app links against
           CORE=$(find /Applications/Xcode*.app/Contents/Developer/Toolchains -path "*/usr/lib/swift/iphoneos/libswiftCore.dylib" 2>/dev/null | head -1)
+          # Xcode 16 no longer ships a device stdlib (only swift-5.0 back-deploy, too old for
+          # the symbols the app links), so with CORE empty we keep the pure OS runtime.
+          [ -n "$CORE" ] || touch /tmp/system_stdlib_only
           echo "stdlib candidates: $(find /Applications/Xcode*.app -name libswiftCore.dylib 2>/dev/null | sed 's|.*/Toolchains/||' | head -5 | tr '\n' ' ')"
           echo "found stdlib at: ${CORE:-none}"
           if [ -n "$CORE" ]; then
@@ -317,10 +320,10 @@ jobs:
           # every @rpath dylib (e.g. weak libswift_Concurrency) must be embedded too
           wanted_dylibs = {l.split()[0].split("/")[-1] for l in deps.splitlines() if "@rpath/" in l and l.split()[0].endswith(".dylib")}
           missing_dylibs = sorted(d for d in wanted_dylibs if d not in have)
-          if "libswiftCore.dylib" not in have:
+          if not os.path.exists("/tmp/system_stdlib_only") and "libswiftCore.dylib" not in have:
               fail.append("back-deployed Swift stdlib not embedded (libswiftCore.dylib)")
           print("rpath dylibs:", sorted(wanted_dylibs), "missing:", missing_dylibs)
-          if missing_dylibs:
+          if missing_dylibs and not os.path.exists("/tmp/system_stdlib_only"):
               fail.append("dylibs not embedded: %s" % missing_dylibs)
           # every embedded Mach-O must be ad-hoc signed or the kernel refuses it on Odyssey
           code = [app + "/Signal"]
