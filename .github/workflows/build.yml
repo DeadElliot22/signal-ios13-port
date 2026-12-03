@@ -319,6 +319,16 @@ jobs:
           codesign -f -s - --timestamp=none --entitlements port/nse.entitlements "$APP/PlugIns/SignalNSE.appex"
           codesign -f -s - --timestamp=none --entitlements port/sae.entitlements "$APP/PlugIns/SignalShareExtension.appex"
           codesign -f -s - --timestamp=none --entitlements port/signal.entitlements "$APP"
+          # codesign leaves the signed tail a few bytes short of __LINKEDIT, and dyld mmaps
+          # whole segments: pad every Mach-O out to a page boundary or it fails with EINVAL.
+          find "$APP" -type f \( -name "*.dylib" -o -perm -u+x \) -print0 |
+            while IFS= read -r -d '' f; do
+              sz=$(stat -f%z "$f")
+              pad=$(( (sz + 16383) / 16384 * 16384 ))
+              if [ "$pad" -gt "$sz" ]; then
+                dd if=/dev/zero bs=16384 count=$(( (pad - sz + 16383) / 16384 )) 2>/dev/null | head -c $(( pad - sz )) >> "$f"
+              fi
+            done
           codesign -vvv "$APP" || true
           codesign -d --entitlements - "$APP" 2>&1 | head -40 || true
 
