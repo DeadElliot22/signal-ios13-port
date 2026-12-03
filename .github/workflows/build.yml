@@ -17,10 +17,12 @@ jobs:
       - name: Fetch current iphoneos Swift stdlib
         run: |
           set -euo pipefail
-          DEST="$HOME/swift-ios-stdlib"
+          # 5.5.3 is the newest toolchain whose stdlib predates LC_DYLD_CHAINED_FIXUPS,
+          # which iOS 13.2.3's dyld cannot load (support only landed in 13.4).
+          DEST="$HOME/swift-ios-stdlib-5.5"
           [ -f "$DEST/libswiftCore.dylib" ] && exit 0
           mkdir -p "$DEST"
-          curl -fsSL -o /tmp/swift.pkg "https://download.swift.org/swift-6.0.3-release/xcode/swift-6.0.3-RELEASE/swift-6.0.3-RELEASE-osx.pkg"
+          curl -fsSL -o /tmp/swift.pkg "https://download.swift.org/swift-5.5.3-release/xcode/swift-5.5.3-RELEASE/swift-5.5.3-RELEASE-osx.pkg"
           pkgutil --expand-full /tmp/swift.pkg /tmp/swiftx
           SRC=$(dirname "$(find /tmp/swiftx -name libswiftCore.dylib -path "*iphoneos*" | head -1)")
           echo "toolchain stdlib: $SRC"
@@ -233,7 +235,7 @@ jobs:
           # and the phone's own 5.1 runtime SIGSEGVs on the newer metadata. A swift.org
           # toolchain carries a current iphoneos stdlib, so take it from there.
           CORE=""
-          for cand in "$HOME/swift-ios-stdlib/libswiftCore.dylib" $(find /Applications/Xcode*.app/Contents/Developer/Toolchains -path "*/usr/lib/swift/iphoneos/libswiftCore.dylib" 2>/dev/null); do
+          for cand in "$HOME/swift-ios-stdlib-5.5/libswiftCore.dylib" $(find /Applications/Xcode*.app/Contents/Developer/Toolchains -path "*/usr/lib/swift/iphoneos/libswiftCore.dylib" 2>/dev/null); do
             [ -f "$cand" ] && { CORE="$cand"; break; }
           done
           # Xcode 16 no longer ships a device stdlib (only swift-5.0 back-deploy, too old for
