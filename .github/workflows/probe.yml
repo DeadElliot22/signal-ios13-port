@@ -5,6 +5,8 @@ jobs:
     runs-on: macos-15
     steps:
       - run: |
-          find /Applications/Xcode*.app -name libswiftCore.dylib 2>/dev/null | grep -v swift-5.0 | head -20
-          echo "--- sdks ---"
-          ls -d /Applications/Xcode*.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/*.sdk
+          for sdk in /Applications/Xcode_16.1.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/*.sdk; do
+            echo "SDK=$sdk"
+            ls "$sdk/usr/lib/swift/libswiftCore.dylib" 2>&1 | head -2
+            ls "$sdk/usr/lib/swift/" 2>/dev/null | head -3
+          done
