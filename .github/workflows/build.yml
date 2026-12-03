@@ -246,6 +246,26 @@ jobs:
           echo "found stdlib at: ${CORE:-none}"
           if [ -n "$CORE" ]; then
             cp -f "$(dirname "$CORE")"/libswift*.dylib "$APP/Frameworks"/ || true
+            # The phone's own 13.2.3 SDK overlays (and Combine) so that none of our code binds
+            # /usr/lib/swift: otherwise Foundation/UIKit/Combine pull in the OS 5.1 libswiftCore
+            # and the process ends up with two runtimes and two metadata caches.
+            [ -d port/overlays ] && cp -f port/overlays/libswift*.dylib "$APP/Frameworks"/ || true
+            if [ -f port/overlays/Combine ]; then
+              mkdir -p "$APP/Frameworks/Combine.framework"
+              cp -f port/overlays/Combine "$APP/Frameworks/Combine.framework/Combine"
+              printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
+                '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+                '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.apple.Combine</string>' \
+                '<key>CFBundleName</key><string>Combine</string><key>CFBundlePackageType</key><string>FMWK</string>' \
+                '<key>CFBundleExecutable</key><string>Combine</string></dict></plist>' \
+                > "$APP/Frameworks/Combine.framework/Info.plist"
+            fi
+            # overlays must not advertise their OS install names, or dyld may treat them as the
+            # same image as the cache copy
+            for lib in "$APP/Frameworks"/libswift*.dylib; do
+              install_name_tool -id "@rpath/$(basename "$lib")" "$lib" 2>/dev/null || true
+            done
+            install_name_tool -id @rpath/Combine.framework/Combine "$APP/Frameworks/Combine.framework/Combine" 2>/dev/null || true
             : > /tmp/machos.txt
             while IFS= read -r -d '' f; do
               case "$f" in *.dylib) ;; *) case "$f" in */Signal|*/SignalNSE|*/SignalShareExtension) ;; *) [ -x "$f" ] || continue;; esac;; esac
@@ -258,6 +278,8 @@ jobs:
               done
               # dyld tries LC_RPATHs in order and /usr/lib/swift comes first, so it would
               # still pick the phone's old libswiftCore. Drop it, then guarantee ours wins.
+              install_name_tool -change /System/Library/Frameworks/Combine.framework/Combine \
+                "@rpath/Combine.framework/Combine" "$exe" 2>/dev/null || true
               install_name_tool -delete_rpath /usr/lib/swift "$exe" 2>/dev/null || true
               case "$exe" in
                 */PlugIns/*) install_name_tool -add_rpath "@executable_path/../../Frameworks" "$exe" 2>/dev/null || true ;;
@@ -268,6 +290,10 @@ jobs:
               fi
             done < /tmp/machos.txt
             echo "machos repointed: $(wc -l < /tmp/machos.txt)"
+            echo "--- residual /usr/lib/swift refs (should be empty) ---"
+            while IFS= read -r exe; do
+              otool -L "$exe" | grep "/usr/lib/swift/" | sed "s|^|$(basename "$exe"): |"
+            done < /tmp/machos.txt | head -20
           fi
           ls "$APP/Frameworks" | grep -c "^libswift" || true
           for exe in "$APP/Signal" "$APP"/PlugIns/*.appex/*; do
