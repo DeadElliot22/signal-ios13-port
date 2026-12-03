@@ -11,8 +11,9 @@ typedef void *IOHIDEventRef;
 typedef void *IOHIDEventSystemClientRef;
 
 typedef IOHIDEventRef (*CreateFingerFn)(CFAllocatorRef, uint64_t, uint32_t, uint32_t,
-                                        uint32_t, uint32_t, double, double, double,
-                                        double, double, double, Boolean, Boolean, uint32_t);
+                                        uint32_t, uint32_t, uint32_t, double, double,
+                                        double, double, double, double, Boolean,
+                                        Boolean, uint32_t);
 typedef IOHIDEventSystemClientRef (*ClientCreateFn)(CFAllocatorRef);
 typedef void (*DispatchFn)(IOHIDEventSystemClientRef, IOHIDEventRef);
 
