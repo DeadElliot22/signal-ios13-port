@@ -238,6 +238,25 @@ build if any of them still weak-links it. iOS 13 has no system Concurrency, so t
 link changes nothing except that a missing dylib now fails loudly in dyld rather than as a
 NULL deref. The signature-shape experiments above are not needed and were not kept.
 
+### 5. Linked-device mode, and registration hanging on the VoIP token (Dec 3)
+
+The port is meant to be a **linked device** (scan the QR from the primary phone), which
+upstream only offers on iPad or internal builds. `FeatureFlags.linkedPhones` is now `true` and
+an unregistered app opens into the linking (QR) flow. The splash's mode-switch button still
+leads to phone-number registration.
+
+Both flows call `PushRegistrationManager.requestPushTokens`. On iOS < 15 (no NSE path) that waits
+for a PushKit VoIP token with no timeout. On the device, callservicesd refuses the
+fakesigned app's VoIP registration:
+```
+callservicesd: Not registering bundle ID <private> because it is not entitled (1) or no APS connection exists for the environment (0)
+```
+So `didUpdate credentials` never fires and registration sat on a spinner after
+`registerForVoipPushToken()` forever (seen live: `submitE164` then nothing). The regular APNs
+token is issued fine. The VoIP promise now times out after 10 s and resolves `nil`, so the
+server registers the device with only the APNs token. Consequence: no VoIP wake-ups on iOS
+13, so background delivery relies on regular pushes plus the keep-alive daemon.
+
 ### Testing note
 
 `FBSOpenApplicationErrorDomain code 7 (Locked)`. While the phone is locked, *nothing*

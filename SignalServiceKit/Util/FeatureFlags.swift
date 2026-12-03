@@ -57,7 +57,9 @@ public class FeatureFlags: NSObject {
 
     public static let choochoo = build.includes(.internal)
 
-    public static let linkedPhones = build.includes(.internal)
+    // PORT: the iOS 13 port is meant to run as a *linked* device (QR from the primary phone),
+    // which upstream only allows on iPad or internal builds.
+    public static let linkedPhones = true
 
     public static let preRegDeviceTransfer = build.includes(.dev)
 

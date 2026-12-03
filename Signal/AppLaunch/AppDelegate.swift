@@ -636,7 +636,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             fallthrough
 
         case .unregistered:
-            if UIDevice.current.isIPad {
+            // PORT: open straight into "link this device" (QR code); the splash's
+            // mode-switch button still leads to normal phone-number registration.
+            if UIDevice.current.isIPad || FeatureFlags.linkedPhones {
                 return .secondaryProvisioning
             } else {
                 return .registration(regLoader, .registering)

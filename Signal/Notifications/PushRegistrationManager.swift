@@ -479,9 +479,20 @@ public class PushRegistrationManager: NSObject, PKPushRegistryDelegate {
             future.resolve(voipTokenData)
         }
 
+        // PORT: on the jailbroken iOS 13 target, callservicesd refuses the fakesigned app's VoIP
+        // registration ("Not registering bundle ID ... not entitled ... or no APS connection"),
+        // so didUpdate credentials never fires and this promise never settled: registration
+        // AND linking (QR) hung on a spinner forever. Fall back to "no VoIP token" after 10s;
+        // the server then pushes via the regular APNs token (and the keep-alive daemon helps).
         return promise.map { (voipTokenData: Data?) -> String? in
             Logger.info("successfully registered for voip push notifications")
             return voipTokenData?.hexEncodedString
+        }.timeout(seconds: 10, timeoutErrorBlock: { () -> Error in
+            return PushRegistrationError.timeout
+        }).recover { error -> Promise<String?> in
+            guard case PushRegistrationError.timeout = error else { return Promise(error: error) }
+            Logger.warn("PORT: no VoIP push token from the OS after 10s; continuing without one")
+            return Promise.value(nil)
         }.ensure {
             self.voipTokenPromise = nil
         }
