@@ -149,11 +149,11 @@ installed from Sileo/Filza/zebra as a rootful tweak, with no 7-day certificate.
 The build toolchain is Xcode 16.4, whose Swift is far newer than iOS 13's runtime. Three
 things are needed for the app to survive dyld and the first launch:
 
-- **Back-deployed Swift stdlib must be embedded and re-pointed.** The binaries link
-  `/usr/lib/swift/libswiftCore.dylib` etc. absolutely; on iOS 13 those are the 5.1 copies
-  and lack symbols like `swift_getTypeByMangledName` (SIGSEGV at 0x0). Post-processing
-  copies the stdlib out of the *other* Xcode on the runner (16.1 still ships it) and
-  rewrites every such load command to `@rpath/…`, then signs each dylib.
+- **Use the phone's own Swift runtime; embed only Xcode's back-deployed Concurrency.**
+  Every target builds with a 13.0 deployment target, so the binaries link
+  `/usr/lib/swift/*` and only *weak*-import runtime entry points newer than 5.1. Do not
+  embed a `libswiftCore` or any overlay. See post-mortem 3 below for why this was tried and
+  why it can't work.
 - **Every embedded Mach-O must be ad-hoc signed.** Frameworks were signed but loose
   dylibs were not, so AMFI rejected the concurrency dylib and its weak load vanished.
 - **Frameworks need `CFBundleIdentifier`.** Pods built as development pods can ship an
@@ -162,6 +162,42 @@ things are needed for the app to survive dyld and the first launch:
   before signing.
 
 `MinimumOSVersion` is 13.0, so nothing new is used beyond it; keep the `arm64` filter.
+
+### 3. dyld abort: embedded stdlib + overlays carved from the dyld cache (Dec 3)
+
+After fixes 1 and 2 the CI went down a third path: embed a swift.org 5.10.1 `libswiftCore`,
+repoint every `/usr/lib/swift` load to `@rpath`, then (to avoid two runtimes) bundle the
+phone's own Foundation/UIKit/... overlays extracted from its dyld shared cache. Run 66
+installed and died in dyld every launch, before any app code ran:
+```
+Termination Description: DYLD, Library not loaded: @rpath/libswiftCallKit.dylib
+  ... libswiftCallKit.dylib: mmap() errno=22 at address=0x11775F850 ... segment=__DATA_CONST
+```
+The extracted dylibs kept their shared-cache segment addresses (not page-aligned
+relative to each other), hence EINVAL. `tools/fix_vmaddr.py` (commit 779e1b8) made the
+segments contiguous, but that only moves the load-command numbers. The code and data inside
+are still laid out for the cache: in the "fixed" `libswiftCallKit` all 158 `ADRP`
+instructions target cache addresses (`0x1b7...`, `0x1c7...`) outside the image, `__got`
+holds pre-bound pointers into the OS `libswiftCore` (`0x18d9...`), and there is no rebase
+info. Cache-extracted dylibs are not relocatable. Even once mapped, they would jump into
+unmapped memory. And their GOT points back at the OS runtime anyway.
+
+It was also never needed. Checked against the 13.2.3 cache (`ipsw dyld macho ... -n`):
+every *strong* import of every Mach-O in the app (`Signal`, both extensions, all pods,
+against `libswiftCore` and all 30 overlays) is exported by the OS. The only gaps are weak,
+availability-guarded symbols (`swift_stdlib_isStackAllocationSafe`,
+`swift_willThrowTypedImpl`, iOS 14+ overlay API). The SIGSEGVs blamed on "missing
+`swift_getTypeByMangledName`", which started the detour, are the ones in post-mortem 2: they
+predate the concurrency-signing fix. A side effect also broke Concurrency:
+`cp libswift*.dylib` from the 5.10.1 toolchain overwrote Xcode's back-deploy
+`libswift_Concurrency.dylib` (`swift-5.5/iphoneos`, built for the 5.1 runtime) with one
+built for 5.10 (`SDK=17.2`).
+
+Fix: CI no longer downloads or embeds any stdlib/overlay, keeps the `/usr/lib/swift` load
+commands and rpath, keeps Xcode's embedded `libswift_Concurrency.dylib` (ad-hoc signed),
+and fails the build if a `libswift*` other than `_Concurrency` or `Combine.framework` is
+embedded. `port/overlays/` (Apple binaries, which shouldn't be in this repo anyway) and
+`tools/fix_vmaddr.py` are removed, along with the page-padding step that existed only for them.
 
 ### Testing note
 

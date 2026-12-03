@@ -14,22 +14,6 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch current iphoneos Swift stdlib
-        run: |
-          set -euo pipefail
-          # 5.10.1 is the last 5.x: its arm64 stdlib has no LC_DYLD_CHAINED_FIXUPS (6.0 raised
-                # minos to 16.0 and went chained) and it misses only two weak symbols that the
-          # Swift 6 compiler emits. 5.5 lacks six that are actually reached.
-          DEST="$HOME/swift-ios-stdlib-5.10"
-          [ -f "$DEST/libswiftCore.dylib" ] && exit 0
-          mkdir -p "$DEST"
-          curl -fsSL -o /tmp/swift.pkg "https://download.swift.org/swift-5.10.1-release/xcode/swift-5.10.1-RELEASE/swift-5.10.1-RELEASE-osx.pkg"
-          pkgutil --expand-full /tmp/swift.pkg /tmp/swiftx
-          SRC=$(dirname "$(find /tmp/swiftx -name libswiftCore.dylib -path "*iphoneos*" | head -1)")
-          echo "toolchain stdlib: $SRC"
-          cp -f "$SRC"/libswift*.dylib "$DEST"/
-          ls "$DEST" | wc -l
-
       - name: Select Xcode
         run: |
           set -eux
@@ -220,88 +204,25 @@ jobs:
           find "$APP/PlugIns" -maxdepth 2 -name "_CodeSignature" -prune -exec rm -rf {} + || true
           find "$APP/PlugIns" -maxdepth 2 -name "embedded.mobileprovision" -delete || true
 
-          # iOS 13 has a Swift 5.1 runtime: symbols like swift_getTypeByMangledName resolve to
-          # null and crash (SIGSEGV at 0x0). ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES did not
-          # produce the back-deployed libs, so copy exactly what the binaries need.
-          TC="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain"
-          SCAN=(--scan-executable "$APP/Signal")
-          for ext in "$APP"/PlugIns/*.appex/*; do [ -f "$ext" ] && SCAN+=(--scan-executable "$ext"); done
-          # swift-stdlib-tool resolves against the current SDK (Swift 6) and copies nothing,
-          # so take the back-deployed stdlib straight out of the toolchain.
-          echo "--- libswift references ---"
-          otool -L "$APP/Signal" | grep -iE "libswift" | head -4 || true
-          # must be the *modern* iphoneos stdlib, not swift-5.0's back-deploy copy: that one
-          # lacks newer ABI symbols (Identifiable et al) that the app links against
-          # Xcode 16 ships only swift-5.0's stdlib, which is too old (no Identifiable et al),
-          # and the phone's own 5.1 runtime SIGSEGVs on the newer metadata. A swift.org
-          # toolchain carries a current iphoneos stdlib, so take it from there.
-          CORE=""
-          for cand in "$HOME/swift-ios-stdlib-5.10/libswiftCore.dylib" $(find /Applications/Xcode*.app/Contents/Developer/Toolchains -path "*/usr/lib/swift/iphoneos/libswiftCore.dylib" 2>/dev/null); do
-            [ -f "$cand" ] && { CORE="$cand"; break; }
-          done
-          # Xcode 16 no longer ships a device stdlib (only swift-5.0 back-deploy, too old for
-          # the symbols the app links), so with CORE empty we keep the pure OS runtime.
-          [ -n "$CORE" ] || touch /tmp/system_stdlib_only
-          echo "stdlib candidates: $(find /Applications/Xcode*.app -name libswiftCore.dylib 2>/dev/null | sed 's|.*/Toolchains/||' | head -5 | tr '\n' ' ')"
-          echo "found stdlib at: ${CORE:-none}"
-          if [ -n "$CORE" ]; then
-            cp -f "$(dirname "$CORE")"/libswift*.dylib "$APP/Frameworks"/ || true
-            # The phone's own 13.2.3 SDK overlays (and Combine) so that none of our code binds
-            # /usr/lib/swift: otherwise Foundation/UIKit/Combine pull in the OS 5.1 libswiftCore
-            # and the process ends up with two runtimes and two metadata caches.
-            [ -d port/overlays ] && cp -f port/overlays/libswift*.dylib "$APP/Frameworks"/ || true
-            if [ -f port/overlays/Combine ]; then
-              mkdir -p "$APP/Frameworks/Combine.framework"
-              cp -f port/overlays/Combine "$APP/Frameworks/Combine.framework/Combine"
-              printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
-                '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
-                '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.apple.Combine</string>' \
-                '<key>CFBundleName</key><string>Combine</string><key>CFBundlePackageType</key><string>FMWK</string>' \
-                '<key>CFBundleExecutable</key><string>Combine</string></dict></plist>' \
-                > "$APP/Frameworks/Combine.framework/Info.plist"
-            fi
-            # overlays must not advertise their OS install names, or dyld may treat them as the
-            # same image as the cache copy
-            for lib in "$APP/Frameworks"/libswift*.dylib; do
-              install_name_tool -id "@rpath/$(basename "$lib")" "$lib" 2>/dev/null || true
-            done
-            install_name_tool -id @rpath/Combine.framework/Combine "$APP/Frameworks/Combine.framework/Combine" 2>/dev/null || true
-            : > /tmp/machos.txt
-            while IFS= read -r -d '' f; do
-              case "$f" in *.dylib) ;; *) case "$f" in */Signal|*/SignalNSE|*/SignalShareExtension) ;; *) [ -x "$f" ] || continue;; esac;; esac
-              if file "$f" | grep -q "Mach-O"; then printf '%s\n' "$f" >> /tmp/machos.txt; fi
-            done < <(find "$APP" -type f -print0)
-            while IFS= read -r exe; do
-              for lib in "$APP/Frameworks"/libswift*.dylib; do
-                install_name_tool -change "/usr/lib/swift/$(basename "$lib")" \
-                  "@rpath/$(basename "$lib")" "$exe" 2>/dev/null || true
-              done
-              # dyld tries LC_RPATHs in order and /usr/lib/swift comes first, so it would
-              # still pick the phone's old libswiftCore. Drop it, then guarantee ours wins.
-              install_name_tool -change /System/Library/Frameworks/Combine.framework/Combine \
-                "@rpath/Combine.framework/Combine" "$exe" 2>/dev/null || true
-              install_name_tool -delete_rpath /usr/lib/swift "$exe" 2>/dev/null || true
-              case "$exe" in
-                */PlugIns/*) install_name_tool -add_rpath "@executable_path/../../Frameworks" "$exe" 2>/dev/null || true ;;
-                *)           install_name_tool -add_rpath "@executable_path/Frameworks" "$exe" 2>/dev/null || true ;;
-              esac
-              if otool -l "$exe" | grep -A2 LC_RPATH | grep -q "/usr/lib/swift"; then
-                echo "STILL HAS /usr/lib/swift: $exe"
-              fi
-            done < /tmp/machos.txt
-            echo "machos repointed: $(wc -l < /tmp/machos.txt)"
-            echo "--- residual /usr/lib/swift refs (should be empty) ---"
-            while IFS= read -r exe; do
-              otool -L "$exe" | grep "/usr/lib/swift/" | sed "s|^|$(basename "$exe"): |"
-            done < /tmp/machos.txt | head -20
-          fi
-          ls "$APP/Frameworks" | grep -c "^libswift" || true
+          # PORT: run on the phone's own Swift runtime (/usr/lib/swift, 5.1 on iOS 13.2.3).
+          # Everything is compiled with a 13.0 deployment target, so the compiler links the
+          # static compatibility shims and only *weak*-imports newer runtime entry points.
+          # Checked against the 13.2.3 dyld cache: every strong import of every Mach-O in the
+          # app resolves there. The only extra runtime piece is Xcode's own back-deployed
+          # libswift_Concurrency.dylib (toolchain swift-5.5/iphoneos), which Xcode already
+          # embedded. Do NOT embed a libswiftCore or overlays here: a second libswiftCore
+          # means two metadata caches (and swift.org's copies replace the back-deploy
+          # Concurrency), and overlays carved out of the dyld cache are not relocatable.
+          ls "$APP/Frameworks" | grep -E "^libswift" || true
           for exe in "$APP/Signal" "$APP"/PlugIns/*.appex/*; do
             [ -f "$exe" ] || continue
-            otool -l "$exe" | grep -q "@executable_path/Frameworks" || \
-              install_name_tool -add_rpath @executable_path/Frameworks "$exe" || true
+            case "$exe" in
+              */PlugIns/*) RP="@executable_path/../../Frameworks" ;;
+              *)           RP="@executable_path/Frameworks" ;;
+            esac
+            otool -l "$exe" | grep -q "path $RP " || install_name_tool -add_rpath "$RP" "$exe" || true
+            echo "rpaths of $(basename "$exe"):"; otool -l "$exe" | grep -A2 LC_RPATH | grep path || true
           done
-          ls "$APP/Frameworks" | grep -c "^libswift" || true
 
           # ad-hoc sign innermost first: frameworks AND loose dylibs, then extensions, then the app.
           # PORT: *.dylib matters. Xcode embeds the back-deployed libswift_Concurrency.dylib
@@ -319,16 +240,6 @@ jobs:
           codesign -f -s - --timestamp=none --entitlements port/nse.entitlements "$APP/PlugIns/SignalNSE.appex"
           codesign -f -s - --timestamp=none --entitlements port/sae.entitlements "$APP/PlugIns/SignalShareExtension.appex"
           codesign -f -s - --timestamp=none --entitlements port/signal.entitlements "$APP"
-          # codesign leaves the signed tail a few bytes short of __LINKEDIT, and dyld mmaps
-          # whole segments: pad every Mach-O out to a page boundary or it fails with EINVAL.
-          find "$APP" -type f \( -name "*.dylib" -o -perm -u+x \) -print0 |
-            while IFS= read -r -d '' f; do
-              sz=$(stat -f%z "$f")
-              pad=$(( (sz + 16383) / 16384 * 16384 ))
-              if [ "$pad" -gt "$sz" ]; then
-                dd if=/dev/zero bs=16384 count=$(( (pad - sz + 16383) / 16384 )) 2>/dev/null | head -c $(( pad - sz )) >> "$f"
-              fi
-            done
           codesign -vvv "$APP" || true
           codesign -d --entitlements - "$APP" 2>&1 | head -40 || true
 
@@ -377,11 +288,18 @@ jobs:
           # every @rpath dylib (e.g. weak libswift_Concurrency) must be embedded too
           wanted_dylibs = {l.split()[0].split("/")[-1] for l in deps.splitlines() if "@rpath/" in l and l.split()[0].endswith(".dylib")}
           missing_dylibs = sorted(d for d in wanted_dylibs if d not in have)
-          if not os.path.exists("/tmp/system_stdlib_only") and "libswiftCore.dylib" not in have:
-              fail.append("back-deployed Swift stdlib not embedded (libswiftCore.dylib)")
           print("rpath dylibs:", sorted(wanted_dylibs), "missing:", missing_dylibs)
-          if missing_dylibs and not os.path.exists("/tmp/system_stdlib_only"):
+          if missing_dylibs:
               fail.append("dylibs not embedded: %s" % missing_dylibs)
+          # PORT: the app must use the phone's Swift runtime (see the post-process step)
+          extra = sorted(n for n in have if (n.startswith("libswift") and n != "libswift_Concurrency.dylib") or n == "Combine.framework")
+          if extra:
+              fail.append("embedded Swift runtime/overlays would shadow the OS ones: %s" % extra)
+          if "/usr/lib/swift/libswiftCore.dylib" not in deps:
+              fail.append("Signal must link /usr/lib/swift/libswiftCore.dylib")
+          if "libswift_Concurrency.dylib" in have:
+              v = subprocess.run(["otool", "-arch", "arm64", "-l", app + "/Frameworks/libswift_Concurrency.dylib"], capture_output=True, text=True).stdout
+              print("libswift_Concurrency arm64:", " ".join(l.strip() for l in v.splitlines() if l.strip().startswith(("version", "sdk", "minos")))[:160])
           # every embedded Mach-O must be ad-hoc signed or the kernel refuses it on Odyssey
           code = [app + "/Signal"]
           for root in [app] + [app + "/PlugIns/" + e for e in os.listdir(app + "/PlugIns") if e.endswith(".appex")]:
