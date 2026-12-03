@@ -25,12 +25,12 @@ static void sendTap(IOHIDEventSystemClientRef client, CGPoint p, CGSize size) {
     double x = p.x / size.width;
     double y = p.y / size.height;
     // mask 3 = kIOHIDDigitizerEventRange | kIOHIDDigitizerEventTouch
-    IOHIDEventRef down = createFinger(kCFAllocatorDefault, mach_absolute_time(), 1, 1, 3, 0,
-                                      x, y, 0, 0, 0, 1, 1, 0);
+    IOHIDEventRef down = createFinger(kCFAllocatorDefault, mach_absolute_time(), 2, 1, 1, 3, 0,
+                                      x, y, 0, 0, 0, 0, 1, 1, 0);
     dispatch(client, down);
     usleep(60000);
-    IOHIDEventRef up = createFinger(kCFAllocatorDefault, mach_absolute_time(), 1, 1, 3, 0,
-                                    x, y, 0, 0, 0, 1, 0, 0);
+    IOHIDEventRef up = createFinger(kCFAllocatorDefault, mach_absolute_time(), 2, 1, 1, 3, 0,
+                                    x, y, 0, 0, 0, 0, 1, 0, 0);
     dispatch(client, up);
     usleep(120000);
 }
