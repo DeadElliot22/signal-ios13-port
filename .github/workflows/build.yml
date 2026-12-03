@@ -213,32 +213,24 @@ jobs:
           for ext in "$APP"/PlugIns/*.appex/*; do [ -f "$ext" ] && SCAN+=(--scan-executable "$ext"); done
           # swift-stdlib-tool resolves against the current SDK (Swift 6) and copies nothing,
           # so take the back-deployed stdlib straight out of the toolchain.
-          echo "--- how does the binary reference libswiftCore? ---"
-          otool -L "$APP/Signal" | grep -iE "libswift" | head -8 || true
-          echo "--- candidate dirs ---"
-          for d in "$TC/usr/lib/swift/iphoneos" "${SDKROOT:-}/usr/lib/swift" \
-                   "$(xcode-select -p)/Platforms/iPhoneOS.platform/Developer/lib/swift/iphoneos" \
-                   "$TC/usr/lib/swift-5.5/iphoneos"; do
-            echo "[$d]"; ls "$d" 2>/dev/null | head -4
-          done
-          CORE=$(find /Applications/Xcode*.app -name libswiftCore.dylib 2>/dev/null | head -1)
+          echo "--- libswift references ---"
+          otool -L "$APP/Signal" | grep -iE "libswift" | head -4 || true
+          # must be the *iphoneos* stdlib: a plain find can land on an appletvsimulator copy
+          CORE=$(find /Applications/Xcode*.app -path "*iphoneos*" -name libswiftCore.dylib 2>/dev/null | head -1)
           echo "found stdlib at: ${CORE:-none}"
           if [ -n "$CORE" ]; then
             cp -f "$(dirname "$CORE")"/libswift*.dylib "$APP/Frameworks"/ || true
-            # the binaries reference the OS copies absolutely; repoint at our bundle
-            # every Mach-O in the bundle needs this — frameworks included, otherwise they
-            # still bind to the phone's 5.1 libswiftCore and SIGSEGV on new runtime symbols
-            find "$APP" -type f -perm -u+x ! -name "*.dylib" -print0 |
-              xargs -0 -I{} sh -c 'file "{}" | grep -q Mach-O && echo "{}"' > /tmp/machos.txt || true
-            find "$APP"/Frameworks -maxdepth 2 -name "*.dylib" >> /tmp/machos.txt 2>/dev/null || true
-            while read -r exe; do
-              for lib in "$APP/Frameworks"/libswift*.dylib; do
-                install_name_tool -change "/usxrett/lib/swift/$(basename "$lib")" \
-                  "@rpath/$(basename "$lib")" "$exe" 2>/dev/null ||
-                install_name_tool -change "/usr/lib/swift/$(basename "$lib")"" \
-                  "@rpath/$(basename "$lib")" "$exe" 2>/dev/null || true
-              done
-            done < /tmp/machos.txt
+            : > /tmp/machos.txt
+            while IFS= read -r -d '' f; do
+              case "$f" in *.dylib) ;; *) case "$f" in */Signal|*/SignalNSE|*/SignalShareExtension) ;; *) [ -x "$f" ] || continue;; esac;; esac
+              if file "$f" | grep -q "Mach-O"; then printf '%s\n' "$f" >> /tmp/machos.txt; fi
+            done < <(find "$APP" -type f -print0)
+            for lib in "$APP/Frameworks"/libswift*.dylib; do
+              base=$(basename "$lib")
+              while IFS= read -r exe; do
+                install_name_tool -change "/usr/lib/swift/$base" "@rpath/$base" "$exe" 2>/dev/null || true
+              done < /tmp/machos.txt
+            done
             echo "machos repointed: $(wc -l < /tmp/machos.txt)"
           fi
           ls "$APP/Frameworks" | grep -c "^libswift" || true
