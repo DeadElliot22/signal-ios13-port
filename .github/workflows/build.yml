@@ -14,6 +14,18 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch current iphoneos Swift stdlib
+        run: |
+          set -euo pipefail
+          DEST="$HOME/swift-ios-stdlib"
+          [ -f "$DEST/libswiftCore.dylib" ] && exit 0
+          mkdir -p "$DEST"
+          curl -fsSL -o /tmp/swift.pkg "https://download.swift.org/swift-6.0.3-release/xcode/swift-6.0.3-RELEASE/swift-6.0.3-RELEASE-osx.pkg"
+          pkgutil --expand-full /tmp/swift.pkg /tmp/swiftx
+          SRC=$(dirname "$(find /tmp/swiftx -name libswiftCore.dylib -path "*iphoneos*" | head -1)")
+          echo "toolchain stdlib: $SRC"
+          cp -f "$SRC"/libswift*.dylib "$DEST"/
+          ls "$DEST" | wc -l
 
       - name: Select Xcode
         run: |
@@ -217,7 +229,13 @@ jobs:
           otool -L "$APP/Signal" | grep -iE "libswift" | head -4 || true
           # must be the *modern* iphoneos stdlib, not swift-5.0's back-deploy copy: that one
           # lacks newer ABI symbols (Identifiable et al) that the app links against
-          CORE=$(find /Applications/Xcode*.app/Contents/Developer/Toolchains -path "*/usr/lib/swift/iphoneos/libswiftCore.dylib" 2>/dev/null | head -1)
+          # Xcode 16 ships only swift-5.0's stdlib, which is too old (no Identifiable et al),
+          # and the phone's own 5.1 runtime SIGSEGVs on the newer metadata. A swift.org
+          # toolchain carries a current iphoneos stdlib, so take it from there.
+          CORE=""
+          for cand in "$HOME/swift-ios-stdlib/libswiftCore.dylib" $(find /Applications/Xcode*.app/Contents/Developer/Toolchains -path "*/usr/lib/swift/iphoneos/libswiftCore.dylib" 2>/dev/null); do
+            [ -f "$cand" ] && { CORE="$cand"; break; }
+          done
           # Xcode 16 no longer ships a device stdlib (only swift-5.0 back-deploy, too old for
           # the symbols the app links), so with CORE empty we keep the pure OS runtime.
           [ -n "$CORE" ] || touch /tmp/system_stdlib_only
