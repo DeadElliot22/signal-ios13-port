@@ -225,12 +225,22 @@ jobs:
               case "$f" in *.dylib) ;; *) case "$f" in */Signal|*/SignalNSE|*/SignalShareExtension) ;; *) [ -x "$f" ] || continue;; esac;; esac
               if file "$f" | grep -q "Mach-O"; then printf '%s\n' "$f" >> /tmp/machos.txt; fi
             done < <(find "$APP" -type f -print0)
-            for lib in "$APP/Frameworks"/libswift*.dylib; do
-              base=$(basename "$lib")
-              while IFS= read -r exe; do
-                install_name_tool -change "/usr/lib/swift/$base" "@rpath/$base" "$exe" 2>/dev/null || true
-              done < /tmp/machos.txt
-            done
+            while IFS= read -r exe; do
+              for lib in "$APP/Frameworks"/libswift*.dylib; do
+                install_name_tool -change "/usr/lib/swift/$(basename "$lib")" \
+                  "@rpath/$(basename "$lib")" "$exe" 2>/dev/null || true
+              done
+              # dyld tries LC_RPATHs in order and /usr/lib/swift comes first, so it would
+              # still pick the phone's old libswiftCore. Drop it, then guarantee ours wins.
+              install_name_tool -delete_rpath /usr/lib/swift "$exe" 2>/dev/null || true
+              case "$exe" in
+                */PlugIns/*) install_name_tool -add_rpath "@executable_path/../../Frameworks" "$exe" 2>/dev/null || true ;;
+                *)           install_name_tool -add_rpath "@executable_path/Frameworks" "$exe" 2>/dev/null || true ;;
+              esac
+              if otool -l "$exe" | grep -A2 LC_RPATH | grep -q "/usr/lib/swift"; then
+                echo "STILL HAS /usr/lib/swift: $exe"
+              fi
+            done < /tmp/machos.txt
             echo "machos repointed: $(wc -l < /tmp/machos.txt)"
           fi
           ls "$APP/Frameworks" | grep -c "^libswift" || true
