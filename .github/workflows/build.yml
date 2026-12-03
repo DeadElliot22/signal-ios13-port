@@ -215,8 +215,10 @@ jobs:
           # so take the back-deployed stdlib straight out of the toolchain.
           echo "--- libswift references ---"
           otool -L "$APP/Signal" | grep -iE "libswift" | head -4 || true
-          # must be the *iphoneos* stdlib: a plain find can land on an appletvsimulator copy
-          CORE=$(find /Applications/Xcode*.app -path "*iphoneos*" -name libswiftCore.dylib 2>/dev/null | head -1)
+          # must be the *modern* iphoneos stdlib, not swift-5.0's back-deploy copy: that one
+          # lacks newer ABI symbols (Identifiable et al) that the app links against
+          CORE=$(find /Applications/Xcode*.app/Contents/Developer/Toolchains -path "*/usr/lib/swift/iphoneos/libswiftCore.dylib" 2>/dev/null | head -1)
+          echo "stdlib candidates: $(find /Applications/Xcode*.app -name libswiftCore.dylib 2>/dev/null | sed 's|.*/Toolchains/||' | head -5 | tr '\n' ' ')"
           echo "found stdlib at: ${CORE:-none}"
           if [ -n "$CORE" ]; then
             cp -f "$(dirname "$CORE")"/libswift*.dylib "$APP/Frameworks"/ || true
