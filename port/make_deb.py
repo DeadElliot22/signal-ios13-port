@@ -81,6 +81,15 @@ def main():
     shutil.copytree(app, os.path.join(stage, "Applications", "Signal.app"), symlinks=True)
     for t in ("DEBIAN", "usr", "Library"):
         shutil.copytree(os.path.join(DEB, t), os.path.join(stage, t), symlinks=True)
+        # PORT: a Windows checkout can hold these as CRLF (core.autocrlf, or a clone made
+        # before .gitattributes existed). dpkg then fails with "unable to execute ...
+        # postinst: No such file or directory" because the interpreter is "/bin/sh\r".
+        for root, _, files in os.walk(os.path.join(stage, t)):
+            for name in files:
+                p = os.path.join(root, name)
+                raw = open(p, "rb").read()
+                if b"\0" not in raw and b"\r\n" in raw:
+                    open(p, "wb").write(raw.replace(b"\r\n", b"\n"))
     ctl = os.path.join(stage, "DEBIAN", "control")
     with open(ctl) as f:
         text = f.read().replace("Version: 7.96.0-1", "Version: %s-1" % version)
