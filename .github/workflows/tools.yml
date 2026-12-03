@@ -6,6 +6,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          f=$(grep -rl "IOHIDEventCreateDigitizerFingerEvent" "$SDK/System/Library/Frameworks/IOKit.framework/Headers" 2>/dev/null | head -1)
+          echo "header: $f"; grep -A18 "IOHIDEventCreateDigitizerFingerEvent(" "$f" | head -24
+      - run: |
           xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=13.0 \
             -framework UIKit -framework Foundation -framework IOKit -framework CoreFoundation \
             tools/tap.m -o tap
