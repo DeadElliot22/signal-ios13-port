@@ -7,7 +7,8 @@
 #import <mach/mach_time.h>
 #import <dlfcn.h>
 
-typedef struct __IOHIDEventSystemClient *IOHIDEventSystemClientRef;
+typedef void *IOHIDEventRef;
+typedef void *IOHIDEventSystemClientRef;
 
 typedef IOHIDEventRef (*CreateFingerFn)(CFAllocatorRef, uint64_t, uint32_t, uint32_t,
                                         uint32_t, uint32_t, double, double, double,
@@ -22,9 +23,8 @@ static DispatchFn dispatch;
 static void sendTap(IOHIDEventSystemClientRef client, CGPoint p, CGSize size) {
     double x = p.x / size.width;
     double y = p.y / size.height;
-    uint64_t now = mach_absolute_time();
     // mask 3 = kIOHIDDigitizerEventRange | kIOHIDDigitizerEventTouch
-    IOHIDEventRef down = createFinger(kCFAllocatorDefault, now, 1, 1, 3, 0,
+    IOHIDEventRef down = createFinger(kCFAllocatorDefault, mach_absolute_time(), 1, 1, 3, 0,
                                       x, y, 0, 0, 0, 1, 1, 0);
     dispatch(client, down);
     usleep(60000);
@@ -61,7 +61,7 @@ int main(int argc, char **argv) {
         }
 
         for (int i = 0; i < count; i++) sendTap(client, p, size);
-        fprintf(stderr, "toucheds %.0f,%.0f x%d (screen %.0fx%.0f)\n",
+        fprintf(stderr, "touched %.0f,%.0f x%d (screen %.0fx%.0f)\n",
                 p.x, p.y, count, size.width, size.height);
     }
     return 0;
