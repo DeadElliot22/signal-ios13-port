@@ -130,7 +130,7 @@ class NSECallMessageHandler: CallMessageHandler {
             NSELogger.uncorrelated.info("Notifying primary app of incoming call with push payload: \(payload)")
             // reportNewIncomingVoIPPushPayload is iOS 14+ and extension-only; the port targets
             // 13.0 so the NSE stays loadable by iOS 13's dyld (14.5 binaries use chained fixups).
-            if #available(iOS 14.0, *) {
+            if #available(iOSApplicationExtension 14.5, *) {
                 CXProvider.reportNewIncomingVoIPPushPayload(payload.payloadDict) { error in
                     if let error = error {
                         owsFailDebug("Failed to notify main app of call message: \(error)")
@@ -139,7 +139,7 @@ class NSECallMessageHandler: CallMessageHandler {
                     }
                 }
             } else {
-                NSELogger.uncorrelated.info("iOS 13: relying on the main app to fetch the call message")
+                NSELogger.uncorrelated.info("iOS <14.5: relying on the main app to fetch the call message")
             }
         } catch {
             owsFailDebug("Failed to create relay voip payload for call message \(error)")
