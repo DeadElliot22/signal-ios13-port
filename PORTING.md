@@ -156,6 +156,9 @@ things are needed for the app to survive dyld and the first launch:
   why it can't work.
 - **Every embedded Mach-O must be ad-hoc signed.** Frameworks were signed but loose
   dylibs were not, so AMFI rejected the concurrency dylib and its weak load vanished.
+- **libswift_Concurrency must be linked strongly.** Being ad-hoc signed isn't enough on
+  Odyssey: jailbreakd only trust-caches an executable's `LC_LOAD_DYLIB` dependencies.
+  `port/strong_link_concurrency.py` rewrites the weak load before signing. See post-mortem 4.
 - **Frameworks need `CFBundleIdentifier`.** Pods built as development pods can ship an
   Info.plist without one; installd refuses the whole bundle (`MissingBundleIdentifier`)
   and UIKit aborts at launch (SIGABRT in GraphicsServices). Identifiers are injected
@@ -198,6 +201,42 @@ commands and rpath, keeps Xcode's embedded `libswift_Concurrency.dylib` (ad-hoc 
 and fails the build if a `libswift*` other than `_Concurrency` or `Combine.framework` is
 embedded. `port/overlays/` (Apple binaries, which shouldn't be in this repo anyway) and
 `tools/fix_vmaddr.py` are removed, along with the page-padding step that existed only for them.
+
+### 4. SIGSEGV at 0x0 again: weak-linked Concurrency is never trust-cached (Dec 3)
+
+Run 68 (`3f34c66`) got through dyld, then crashed on every launch with the same signature
+as post-mortem 2: SIGSEGV at 0x0 in libswiftCore, under
+`__swift_instantiateConcreteTypeFromMangledName` <- `MessageSender.init()` <-
+`AppSetup.start` <- `AppDelegate.launchApp`. The type was `AtomicValue<Task<(), any Error>?>`
+(`$s16SignalServiceKit11AtomicValueCyScTyyts5Error_pGSgGMD`), and `libswift_Concurrency.dylib`
+was missing from the crash report's binary images. The syslog showed the dylib, now correctly
+ad-hoc signed, still refused:
+```
+AMFI: '.../Signal.app/Frameworks/libswift_Concurrency.dylib' is adhoc signed.
+AMFI: '...libswift_Concurrency.dylib': unsuitable CT policy 0 for this platform/device, rejecting signature.
+AMFI: code signature validation failed.
+```
+Every other ad-hoc framework (GRDB, SignalServiceKit, ...) loaded without an AMFI line. Tested
+on the device, changing one variable at a time:
+
+| change to the installed app | result |
+| --- | --- |
+| dylib re-signed: single SHA-256 CodeDirectory, no CMS wrapper | rejected ("no CMS blob? / Unrecoverable CT") |
+| dylib re-signed: single SHA-256 CD + empty CMS wrapper (same shape as GRDB) | rejected (adhoc / CT policy 0) |
+| ...and signing identifier `com.apple.dt.runtime.swiftConcurrency` -> `org.signal.*` | rejected |
+| **main executable: `LC_LOAD_WEAK_DYLIB` -> `LC_LOAD_DYLIB` for the dylib**, dylib exactly as CI built it | **loads; onboarding screen; no crash, no AMFI lines** |
+
+Root cause: Odyssey's `jailbreakd` (via `pspawn_payload`) adds the cdhashes of a spawned
+executable's `LC_LOAD_DYLIB` dependencies to the trust cache. It skips weak loads.
+libswift_Concurrency is the only embedded library that Swift links weakly (back-deployment),
+so it's the only one the kernel ever validates by itself. An ad-hoc signature fails that
+validation. dyld drops a weak load that fails, so the problem only shows up later as NULL `Task` metadata.
+
+Fix: `port/strong_link_concurrency.py` changes that one load command (cmd id only, same
+layout) in `Signal`, `SignalNSE` and `SignalShareExtension` before signing, and CI fails the
+build if any of them still weak-links it. iOS 13 has no system Concurrency, so the strong
+link changes nothing except that a missing dylib now fails loudly in dyld rather than as a
+NULL deref. The signature-shape experiments above are not needed and were not kept.
 
 ### Testing note
 

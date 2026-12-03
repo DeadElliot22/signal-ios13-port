@@ -224,12 +224,17 @@ jobs:
             echo "rpaths of $(basename "$exe"):"; otool -l "$exe" | grep -A2 LC_RPATH | grep path || true
           done
 
+          # PORT: load libswift_Concurrency strongly (before signing, the load commands are hashed).
+          # Odyssey's jailbreakd trust-caches only an executable's LC_LOAD_DYLIB deps at spawn;
+          # the back-deploy Concurrency dylib is weak-linked, never trusted, rejected by the
+          # kernel, silently skipped by dyld -> NULL Task metadata -> SIGSEGV in
+          # MessageSender.init. See port/strong_link_concurrency.py and PORTING.md.
+          python3 port/strong_link_concurrency.py "$APP/Signal" \
+            "$APP/PlugIns/SignalNSE.appex/SignalNSE" \
+            "$APP/PlugIns/SignalShareExtension.appex/SignalShareExtension"
+
           # ad-hoc sign innermost first: frameworks AND loose dylibs, then extensions, then the app.
-          # PORT: *.dylib matters. Xcode embeds the back-deployed libswift_Concurrency.dylib
-          # (iOS 13 has no system copy) with a non-ad-hoc toolchain signature. Odyssey's amfid
-          # only gets asked about CS_ADHOC code; anything else with no CMS blob is rejected by
-          # the kernel ("Unrecoverable CT signature issue"), the weak load silently fails,
-          # Swift's Task metadata binds to NULL and the app segfaults right after launch.
+          # *.dylib matters: libswift_Concurrency.dylib must be re-signed ad hoc as well.
           find "$APP/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -print0 2>/dev/null |
             xargs -0 -I{} codesign -f -s - --timestamp=none {} || true
           for ext in "$APP"/PlugIns/*.appex; do
@@ -311,6 +316,10 @@ jobs:
               if "(adhoc)" not in info:
                   fail.append("not ad-hoc signed: " + os.path.relpath(c, app))
           print("ad-hoc checked:", len(code))
+          # PORT: a weak libswift_Concurrency load is never trust-cached on Odyssey (see above)
+          exes = [app + "/Signal"] + [app + "/PlugIns/%s/%s" % (e, e[:-6]) for e in os.listdir(app + "/PlugIns") if e.endswith(".appex")]
+          if subprocess.run(["python3", "port/strong_link_concurrency.py", "--check"] + exes).returncode:
+              fail.append("libswift_Concurrency still weak-linked")
           print("FAILURES:", fail or "none")
           sys.exit(1 if fail else 0)
           PY
