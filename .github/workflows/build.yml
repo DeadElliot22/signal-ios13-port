@@ -66,6 +66,12 @@ jobs:
           rustup toolchain install "$(cat rust-toolchain)" --profile minimal --target aarch64-apple-ios
           # The port's own Rust changes (sealed-sender certificate encodings, trust roots).
           cargo test -p libsignal-protocol --lib sealed_sender
+          # Xcode 16's clang writes LLVM bitcode that the pinned 2024 Rust (LLVM 17) cannot read,
+          # so don't compile the C deps (BoringSSL) as bitcode for cross-language LTO.
+          # Rust itself still builds with fat LTO.
+          grep -q 'export CFLAGS="-flto=full ${CFLAGS:-}"' swift/build_ffi.sh
+          sed -i '' 's/export CFLAGS="-flto=full ${CFLAGS:-}"/: # PORT: no cross-language LTO/' swift/build_ffi.sh
+          ! grep -q 'flto=full' swift/build_ffi.sh
           CARGO_BUILD_TARGET=aarch64-apple-ios swift/build_ffi.sh --release
           ls -la target/aarch64-apple-ios/release/libsignal_ffi.a
 

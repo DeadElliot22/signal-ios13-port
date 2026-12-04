@@ -364,6 +364,9 @@ That can't be binary-patched, so CI now builds libsignal v0.42.0 from source wit
 - The CDSI enclave change from post-mortem 7 moves into the source (`cds2.rs` advisories,
   `constants.rs`). The binary patch step is gone, and the CI assertion now checks the built
   library for the current enclave and trust root.
+- CI drops build_ffi.sh's C-side `-flto=full`: Xcode 16 clang bitcode is unreadable by the pinned
+  nightly-2024-01-08 Rust (LLVM 17), which fails with "Invalid attribute group entry".
+  Rust keeps fat LTO.
 - `cargo test -p libsignal-protocol --lib sealed_sender` runs in CI, with a new test for the
   current encoding (ID 3 signer, byte UUID, a zero signature still rejected via both roots).
 
