@@ -669,7 +669,7 @@ index 254ca17..1bc8d23 100644
 +    ))
  }
 diff --git a/rust/protocol/src/state/session.rs b/rust/protocol/src/state/session.rs
-index 6b8d216..0403f69 100644
+index 6b8d216..cdfa75b 100644
 --- a/rust/protocol/src/state/session.rs
 +++ b/rust/protocol/src/state/session.rs
 @@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
@@ -777,3 +777,12 @@ index 6b8d216..0403f69 100644
          };
  
          let chain_and_index = self
+@@ -531,6 +555,8 @@ impl SessionState {
+             remote_registration_id: _remote_registration_id,
+             local_registration_id: _local_registration_id,
+             alice_base_key: _alice_base_key,
++            // PORT: SPQR state persists for the life of the session; not a pending field.
++            pq_ratchet_state: _pq_ratchet_state,
+         } = &self.session;
+         // ####### IMPORTANT #######
+         // Don't forget to clean up new pending fields.

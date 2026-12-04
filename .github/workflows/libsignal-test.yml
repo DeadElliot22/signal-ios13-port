@@ -34,7 +34,9 @@ jobs:
 
       - name: libsignal-protocol tests (patched 0.42)
         working-directory: libsignal
-        run: cargo test -p libsignal-protocol 2>&1 | tail -60
+        run: |
+          set -o pipefail
+          cargo test -p libsignal-protocol 2>&1 | tail -80
 
       - name: SPQR interop with current libsignal
         working-directory: port/libsignal/interop
