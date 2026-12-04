@@ -829,7 +829,10 @@ public class RemoteConfigManagerImpl: RemoteConfigManager {
                         isEnabledFlags[key] = isEnabled
                     }
                 case .value(let value):
-                    if ValueFlag(rawValue: key) != nil {
+                    if IsEnabledFlag(rawValue: key) != nil {
+                        // PORT: /v2/config sends is-enabled flags as "true"/"false" strings.
+                        isEnabledFlags[key] = value.lowercased() == "true"
+                    } else if ValueFlag(rawValue: key) != nil {
                         valueFlags[key] = value
                     } else if TimeGatedFlag(rawValue: key) != nil {
                         if let secondsSinceEpoch = TimeInterval(value) {

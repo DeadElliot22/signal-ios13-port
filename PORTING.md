@@ -434,3 +434,32 @@ patch, then `port/libsignal/interop`. That program links the patched 0.42 and cu
 (pinned commit) into one binary. Each side starts a session to the other, for both a
 same-account device and a contact, and they exchange 120 rounds with bursts and out-of-order
 delivery. Current libsignal rejects any non-SPQR session, so passing proves SPQR is active.
+
+Verified on build 78 (Dec 4): the identified socket connects without -1202, `PUT v1/messages`
+over it returns 200, and the server pushes `PUT /api/v1/message` requests to it. The -1202
+seen right after installing 78 came from build 76 still running.
+
+### Post-mortem 11: messages arrive but "Invalid source.", plus `/v1/config` 404
+
+With the socket authenticated (build 78), incoming envelopes reached the app and then every one
+failed in `ValidatedIncomingEnvelope.validateSource` with "Invalid source.". The same cause
+produced 744 "Missing serverGuid." asserts in `MessageProcessor.isDuplicateOf`. So Note to Self
+from the phone, sync transcripts and delivery/read receipts were all dropped.
+Current Signal-Server's `Envelope` reserves the old string fields `server_guid` (9),
+`source_service_id` (11), `destination_service_id` (13) and `updated_pni` (15). It sends binary
+`source_service_id` (19, service-id binary), `destination_service_id` (20), `server_guid` (21,
+16-byte UUID) and `updated_pni` (22, 16-byte UUID) instead. 7.5's proto doesn't declare those,
+so SwiftProtobuf keeps them in `unknownFields`.
+
+Fix: the four accessors and `has*` checks of `SSKProtoEnvelope` (generated `SSKProto.swift`)
+fall back to `PortCompat.envelopeBinaryField(_:of:as:)`, which reads the field from
+`unknownFields` and returns the string form 7.5 used (service-id string via libsignal
+`ServiceId.parseFrom(serviceIdBinary:)`, lowercase UUID, plain PNI UUID). `asBuilder()` copies
+through the same accessors, so envelopes the decrypter rebuilds carry the string fields.
+Persisted envelope bytes keep `unknownFields`, so retried envelopes parse the same way.
+
+`/v1/config` is gone (404 on every launch). `GET /v2/config` returns
+`{"config": {"name": "value"}}` with string values. `getRemoteConfig` now uses it and passes every
+entry as `.value`. `RemoteConfigManager` turns a known is-enabled flag's `"true"`/`"false"` into a
+Bool. `ios.clientExpiration` is skipped on purpose: it is the server's minimum version for
+current iOS releases and would expire this 7.5-based port.

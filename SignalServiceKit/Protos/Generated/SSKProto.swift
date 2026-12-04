@@ -94,14 +94,15 @@ public class SSKProtoEnvelope: NSObject, Codable, NSSecureCoding {
 
     @objc
     public var destinationServiceID: String? {
-        guard hasDestinationServiceID else {
-            return nil
+        if proto.hasDestinationServiceID {
+            return proto.destinationServiceID
         }
-        return proto.destinationServiceID
+        // PORT: the current server sends this as binary field 20 instead.
+        return PortCompat.envelopeBinaryField(20, of: proto, as: .serviceId)
     }
     @objc
     public var hasDestinationServiceID: Bool {
-        return proto.hasDestinationServiceID
+        return proto.hasDestinationServiceID || PortCompat.envelopeBinaryField(20, of: proto, as: .serviceId) != nil
     }
 
     @objc
@@ -118,14 +119,15 @@ public class SSKProtoEnvelope: NSObject, Codable, NSSecureCoding {
 
     @objc
     public var serverGuid: String? {
-        guard hasServerGuid else {
-            return nil
+        if proto.hasServerGuid {
+            return proto.serverGuid
         }
-        return proto.serverGuid
+        // PORT: the current server sends this as binary field 21 instead.
+        return PortCompat.envelopeBinaryField(21, of: proto, as: .uuid)
     }
     @objc
     public var hasServerGuid: Bool {
-        return proto.hasServerGuid
+        return proto.hasServerGuid || PortCompat.envelopeBinaryField(21, of: proto, as: .uuid) != nil
     }
 
     @objc
@@ -139,26 +141,28 @@ public class SSKProtoEnvelope: NSObject, Codable, NSSecureCoding {
 
     @objc
     public var sourceServiceID: String? {
-        guard hasSourceServiceID else {
-            return nil
+        if proto.hasSourceServiceID {
+            return proto.sourceServiceID
         }
-        return proto.sourceServiceID
+        // PORT: the current server sends this as binary field 19 instead.
+        return PortCompat.envelopeBinaryField(19, of: proto, as: .serviceId)
     }
     @objc
     public var hasSourceServiceID: Bool {
-        return proto.hasSourceServiceID
+        return proto.hasSourceServiceID || PortCompat.envelopeBinaryField(19, of: proto, as: .serviceId) != nil
     }
 
     @objc
     public var updatedPni: String? {
-        guard hasUpdatedPni else {
-            return nil
+        if proto.hasUpdatedPni {
+            return proto.updatedPni
         }
-        return proto.updatedPni
+        // PORT: the current server sends this as binary field 22 instead.
+        return PortCompat.envelopeBinaryField(22, of: proto, as: .pni)
     }
     @objc
     public var hasUpdatedPni: Bool {
-        return proto.hasUpdatedPni
+        return proto.hasUpdatedPni || PortCompat.envelopeBinaryField(22, of: proto, as: .pni) != nil
     }
 
     @objc

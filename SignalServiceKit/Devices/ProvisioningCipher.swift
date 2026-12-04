@@ -263,6 +263,41 @@ public enum PortCompat {
                            b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
     }
 
+    enum EnvelopeBinaryKind {
+        /// Service ID binary (16-byte ACI, or 0x01 + 16-byte PNI) -> service ID string.
+        case serviceId
+        /// 16-byte UUID -> lowercase UUID string (server GUID).
+        case uuid
+        /// 16-byte UUID -> plain UUID string, as the old updated_pni field carried it.
+        case pni
+    }
+
+    /// Current Signal-Server reserved the Envelope string fields source_service_id (11),
+    /// destination_service_id (13), server_guid (9) and updated_pni (15) and sends binary
+    /// fields 19, 20, 21 and 22 instead. 7.5's proto doesn't declare them, so they land in
+    /// unknownFields; this returns them in the string form 7.5 expects.
+    static func envelopeBinaryField(
+        _ number: UInt64,
+        of envelope: SignalServiceProtos_Envelope,
+        as kind: EnvelopeBinaryKind
+    ) -> String? {
+        guard
+            !envelope.unknownFields.data.isEmpty,
+            let raw = lengthDelimitedFields(envelope.unknownFields.data)[number],
+            !raw.isEmpty
+        else {
+            return nil
+        }
+        switch kind {
+        case .serviceId:
+            return (try? ServiceId.parseFrom(serviceIdBinary: raw))?.serviceIdString
+        case .uuid:
+            return uuid(fromBinary: raw)?.uuidString.lowercased()
+        case .pni:
+            return uuid(fromBinary: raw)?.uuidString
+        }
+    }
+
     /// The master key ("SVR key") for an account entropy pool, exactly as libsignal's
     /// AccountEntropyPool::derive_svr_key: HKDF-SHA256 over the 64 ASCII characters, no salt,
     /// info "20240801_SIGNAL_SVR_MASTER_KEY", 32 bytes. Nil if the pool isn't 64 characters.

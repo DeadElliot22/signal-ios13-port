@@ -328,7 +328,8 @@ NSString *const OWSRequestKey_AuthKey = @"AuthKey";
 
 + (TSRequest *)getRemoteConfigRequest
 {
-    NSURL *url = [NSURL URLWithString:@"/v1/config/"];
+    // PORT: /v1/config was removed server-side (404); /v2/config returns {"config": {name: value}}.
+    NSURL *url = [NSURL URLWithString:@"/v2/config"];
     return [TSRequest requestWithUrl:url method:@"GET" parameters:@{}];
 }
 

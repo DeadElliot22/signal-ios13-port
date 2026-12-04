@@ -198,28 +198,23 @@ public class SignalServiceRestClient: NSObject, SignalServiceClient, Dependencie
                 throw OWSAssertionError("Missing or invalid response.")
             }
 
-            let config: [[String: Any]] = try parser.required(key: "config")
-            let serverEpochTimeSeconds: UInt64? = try parser.optional(key: "serverEpochTime")
-
-            let items: [String: RemoteConfigItem] = try config.reduce([:]) { accum, item in
-                var accum = accum
-                guard let itemParser = ParamParser(responseObject: item) else {
-                    throw OWSAssertionError("Missing or invalid remote config item.")
+            // PORT: /v2/config's "config" is a flat {name: stringValue} map. Every entry is
+            // passed on as .value; RemoteConfigManager maps known is-enabled flags to a Bool
+            // ("true" = enabled). v2 has no serverEpochTime.
+            let config: [String: Any] = try parser.required(key: "config")
+            var items = [String: RemoteConfigItem]()
+            for (name, rawValue) in config {
+                // PORT: never take the server's minimum-version expiry; it targets current
+                // releases and would expire this 7.5-based port immediately.
+                if name == "ios.clientExpiration" { continue }
+                if let value = rawValue as? String {
+                    items[name] = .value(value)
+                } else if let value = rawValue as? Bool {
+                    items[name] = .isEnabled(value)
                 }
-
-                let name: String = try itemParser.required(key: "name")
-                let isEnabled: Bool = try itemParser.required(key: "enabled")
-
-                if let value: String = try itemParser.optional(key: "value") {
-                    accum[name] = .value(value)
-                } else {
-                    accum[name] = .isEnabled(isEnabled)
-                }
-
-                return accum
             }
 
-            return .init(items: items, serverEpochTimeSeconds: serverEpochTimeSeconds)
+            return .init(items: items, serverEpochTimeSeconds: nil)
         }
     }
 
