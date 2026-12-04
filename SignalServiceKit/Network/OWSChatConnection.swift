@@ -652,20 +652,21 @@ public class OWSChatConnection: NSObject {
     }
 
     // This method is thread-safe.
-    private var webSocketAuthenticationQueryItems: [URLQueryItem]? {
+    // PORT: the server no longer reads ?login=&password= on the websocket upgrade: it opened
+    // the "identified" socket as anonymous, so every authenticated request on it got 401 and
+    // no incoming messages were ever pushed. Send HTTP Basic credentials in a header instead.
+    private var webSocketAuthenticationHeaders: [String: String] {
         switch type {
         case .unidentified:
             // UD socket is unauthenticated.
-            return nil
+            return [:]
         case .identified:
             let login = DependenciesBridge.shared.tsAccountManager.storedServerUsernameWithMaybeTransaction ?? ""
             let password = DependenciesBridge.shared.tsAccountManager.storedServerAuthTokenWithMaybeTransaction ?? ""
             owsAssertDebug(login.nilIfEmpty != nil)
             owsAssertDebug(password.nilIfEmpty != nil)
-            return [
-                URLQueryItem(name: "login", value: login),
-                URLQueryItem(name: "password", value: password)
-            ]
+            let basic = Data("\(login):\(password)".utf8).base64EncodedString()
+            return ["Authorization": "Basic \(basic)"]
         }
     }
 
@@ -857,8 +858,8 @@ public class OWSChatConnection: NSObject {
         let request = WebSocketRequest(
             signalService: signalServiceType,
             urlPath: "v1/websocket/",
-            urlQueryItems: webSocketAuthenticationQueryItems,
-            extraHeaders: StoryManager.buildStoryHeaders()
+            urlQueryItems: nil,
+            extraHeaders: StoryManager.buildStoryHeaders().merging(webSocketAuthenticationHeaders) { _, auth in auth }
         )
 
         guard let webSocket = GlobalDependencies.webSocketFactory.buildSocket(

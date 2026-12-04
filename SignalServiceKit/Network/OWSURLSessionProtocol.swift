@@ -173,6 +173,7 @@ public protocol OWSURLSessionProtocol: AnyObject, Dependencies {
 
     func webSocketTask(
         requestUrl: URL,
+        authorization: String?,
         didOpenBlock: @escaping (String?) -> Void,
         didCloseBlock: @escaping (Error) -> Void
     ) -> URLSessionWebSocketTask

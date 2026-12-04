@@ -377,3 +377,18 @@ binary fields.
 
 Still open: CDSI's post-quantum Noise handshake (`Noise_NKhfs_25519+Kyber1024`, required by the
 current enclave; 0.42 speaks only `Noise_NK_25519`), so lookup by phone number still fails.
+
+### Post-mortem 9: the "identified" websocket was anonymous, so nothing was received
+
+On build 75, sealed-sender sends to a contact succeeded (`PUT v1/messages` 200 on the
+unidentified socket). But every request on the *identified* socket returned 401
+(`GET v1/profile/<self>`, `GET v2/keys/<self>/1` for the sync transcript), while the same calls
+over REST succeeded, and incoming messages never arrived (endless `MessageProcessingTimeoutError`).
+7.5 authenticates the websocket upgrade with `?login=&password=` query items. The current server
+ignores those and opens the socket unauthenticated, so it never pushes the message queue.
+
+Fix: `OWSChatConnection` sends `Authorization: Basic base64(login:password)` instead. Because
+`URLSession` may drop `Authorization` from `httpAdditionalHeaders` (which is how
+`SSKWebSocketNative` forwards headers), `OWSURLSession.webSocketTask` puts it on the task's own
+`URLRequest`. The proxy caveat that made 7.5 avoid a URLRequest only matters for censorship
+circumvention.

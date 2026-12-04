@@ -158,6 +158,7 @@ public class BaseOWSURLSessionMock: OWSURLSessionProtocol {
 
     public func webSocketTask(
         requestUrl: URL,
+        authorization: String?,
         didOpenBlock: @escaping (String?) -> Void,
         didCloseBlock: @escaping (Error) -> Void
     ) -> URLSessionWebSocketTask {

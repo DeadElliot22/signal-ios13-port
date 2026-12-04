@@ -166,6 +166,7 @@ public class SSKWebSocketNative: SSKWebSocket {
     public let id = SSKWebSocketNative.idCounter.increment()
 
     private let requestUrl: URL
+    private let authorization: String?
     private let callbackScheduler: Scheduler
     private let urlSession: OWSURLSessionProtocol
 
@@ -195,6 +196,7 @@ public class SSKWebSocketNative: SSKWebSocket {
             configuration: configuration
         )
         self.requestUrl = urlRequest.url!
+        self.authorization = urlRequest.value(forHTTPHeaderField: "Authorization")
         self.callbackScheduler = callbackScheduler
     }
 
@@ -232,6 +234,7 @@ public class SSKWebSocketNative: SSKWebSocket {
             }
             webSocketTask = urlSession.webSocketTask(
                 requestUrl: requestUrl,
+                authorization: authorization,
                 didOpenBlock: { [weak self] _ in self?.didOpen() },
                 didCloseBlock: { [weak self] error in self?.didClose(error: error) }
             )

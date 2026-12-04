@@ -898,11 +898,20 @@ extension OWSURLSession: URLSessionDownloadDelegate {
 
 extension OWSURLSession: URLSessionWebSocketDelegate {
 
-    public func webSocketTask(requestUrl: URL, didOpenBlock: @escaping (String?) -> Void, didCloseBlock: @escaping (Error) -> Void) -> URLSessionWebSocketTask {
+    public func webSocketTask(requestUrl: URL, authorization: String?, didOpenBlock: @escaping (String?) -> Void, didCloseBlock: @escaping (Error) -> Void) -> URLSessionWebSocketTask {
         // We can't pass a URLRequest here since it prevents the proxy from
         // operating correctly. See `SSKWebSocketNative.init(...)` for more details
         // and an example of passing URLRequest options via this web socket.
-        let task = session.webSocketTask(with: requestUrl)
+        // PORT: except for Authorization, which URLSession may drop from
+        // httpAdditionalHeaders; the server requires it on the upgrade request.
+        let task: URLSessionWebSocketTask
+        if let authorization {
+            var request = URLRequest(url: requestUrl)
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
+            task = session.webSocketTask(with: request)
+        } else {
+            task = session.webSocketTask(with: requestUrl)
+        }
         addTask(task, taskState: WebSocketTaskState(openBlock: didOpenBlock, closeBlock: didCloseBlock))
         return task
     }
