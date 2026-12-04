@@ -902,16 +902,14 @@ extension OWSURLSession: URLSessionWebSocketDelegate {
         // We can't pass a URLRequest here since it prevents the proxy from
         // operating correctly. See `SSKWebSocketNative.init(...)` for more details
         // and an example of passing URLRequest options via this web socket.
-        // PORT: except for Authorization, which URLSession may drop from
-        // httpAdditionalHeaders; the server requires it on the upgrade request.
-        let task: URLSessionWebSocketTask
-        if let authorization {
-            var request = URLRequest(url: requestUrl)
-            request.setValue(authorization, forHTTPHeaderField: "Authorization")
-            task = session.webSocketTask(with: request)
-        } else {
-            task = session.webSocketTask(with: requestUrl)
+        // PORT: not even for Authorization: on iOS 13 a URLRequest-built websocket task does
+        // default server-trust evaluation without asking this delegate, so Signal's pinned
+        // private root fails (-1202). Authorization travels in httpAdditionalHeaders instead
+        // (SSKWebSocketNative); `authorization` is only logged.
+        if authorization != nil {
+            Logger.info("PORT: websocket with Authorization header (via session headers)")
         }
+        let task = session.webSocketTask(with: requestUrl)
         addTask(task, taskState: WebSocketTaskState(openBlock: didOpenBlock, closeBlock: didCloseBlock))
         return task
     }

@@ -392,3 +392,9 @@ Fix: `OWSChatConnection` sends `Authorization: Basic base64(login:password)` ins
 `SSKWebSocketNative` forwards headers), `OWSURLSession.webSocketTask` puts it on the task's own
 `URLRequest`. The proxy caveat that made 7.5 avoid a URLRequest only matters for censorship
 circumvention.
+
+Follow-up (build 76 → 77): building the websocket task from a `URLRequest` (so the header sits on
+the request) broke the socket. iOS 13 then does default server-trust evaluation without asking
+the session delegate, so Signal's privately rooted chat certificate fails with -1202. Back to
+`webSocketTask(with: URL)`. The Authorization header reaches the upgrade request through
+`configuration.httpAdditionalHeaders`, which `SSKWebSocketNative` already fills from the request.
