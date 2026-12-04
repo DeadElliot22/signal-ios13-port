@@ -1,0 +1,17 @@
+# PORT: interop test between the patched libsignal 0.42 (what the iPhone runs) and current
+# libsignal (what current Signal apps run). See PORTING.md post-mortem 10.
+[package]
+name = "spqr-interop"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# The patched v0.42.0 checkout that CI creates at <repo>/libsignal.
+old = { package = "libsignal-protocol", path = "../../../libsignal/rust/protocol" }
+new = { package = "libsignal-protocol", git = "https://github.com/signalapp/libsignal.git", rev = "d61274700dfd1fb67326f6d6526253c1a1e38328" }
+rand08 = { package = "rand", version = "0.8" }
+rand09 = { package = "rand", version = "0.9" }
+futures = "0.3"
+
+[workspace]

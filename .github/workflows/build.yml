@@ -64,6 +64,8 @@ jobs:
           command -v protoc || brew install protobuf
           command -v cmake || brew install cmake
           rustup toolchain install "$(cat rust-toolchain)" --profile minimal --target aarch64-apple-ios
+          # The patch moves 0.42 to Rust 1.88 (needed by SPQR); time 0.3.34 breaks on >= 1.80.
+          cargo update -p time --precise 0.3.36
           # The port's own Rust changes (sealed-sender certificate encodings, trust roots).
           cargo test -p libsignal-protocol --lib sealed_sender
           # Xcode 16's clang writes LLVM bitcode that the pinned 2024 Rust (LLVM 17) cannot read,

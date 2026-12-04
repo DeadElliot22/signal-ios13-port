@@ -1,0 +1,44 @@
+name: libsignal-test
+
+# PORT: fast check of the patched libsignal 0.42 (port/libsignal) before the 25-minute app
+# build: its own test suite, plus an interop test against current libsignal (SPQR).
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "port/libsignal/**"
+      - ".github/workflows/libsignal-test.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q protobuf-compiler
+
+      - name: Patched libsignal v0.42.0
+        run: |
+          set -euxo pipefail
+          mkdir libsignal && cd libsignal
+          git init -q
+          git remote add origin https://github.com/signalapp/libsignal.git
+          git fetch -q --depth 1 origin tag v0.42.0
+          git checkout -q FETCH_HEAD
+          git apply ../port/libsignal/v0.42.0-port.patch
+          rustup toolchain install "$(cat rust-toolchain)" --profile minimal
+          # time 0.3.34 does not compile on Rust >= 1.80.
+          cargo update -p time --precise 0.3.36
+
+      - name: libsignal-protocol tests (patched 0.42)
+        working-directory: libsignal
+        run: cargo test -p libsignal-protocol 2>&1 | tail -60
+
+      - name: SPQR interop with current libsignal
+        working-directory: port/libsignal/interop
+        run: |
+          set -euxo pipefail
+          rustup toolchain install 1.93.1 --profile minimal
+          cargo +1.93.1 run --release

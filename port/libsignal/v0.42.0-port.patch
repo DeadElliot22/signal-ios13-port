@@ -1,3 +1,10 @@
+diff --git a/rust-toolchain b/rust-toolchain
+index 9df1964..59be592 100644
+--- a/rust-toolchain
++++ b/rust-toolchain
+@@ -1 +1 @@
+-nightly-2024-01-08
++1.88.0
 diff --git a/rust/attest/src/cds2.rs b/rust/attest/src/cds2.rs
 index 4ef3f10..7e2f5af 100644
 --- a/rust/attest/src/cds2.rs
@@ -24,6 +31,32 @@ index 2d8d94f..3f410af 100644
  pub const ENCLAVE_ID_SVR2_STAGING: &[u8] =
      &hex!("acb1973aa0bbbd14b3b4e06f145497d948fd4a98efc500fcce363b3b743ec482");
  pub const ENCLAVE_ID_SVR3_SGX_STAGING: &[u8] =
+diff --git a/rust/bridge/shared/src/protocol.rs b/rust/bridge/shared/src/protocol.rs
+index 1e26aac..ad45d9f 100644
+--- a/rust/bridge/shared/src/protocol.rs
++++ b/rust/bridge/shared/src/protocol.rs
+@@ -387,6 +387,7 @@ fn SignalMessage_New(
+         ciphertext,
+         &IdentityKey::new(*sender_identity_key),
+         &IdentityKey::new(*receiver_identity_key),
++        &[],
+     )
+ }
+ 
+diff --git a/rust/protocol/Cargo.toml b/rust/protocol/Cargo.toml
+index 5030dda..b24552e 100644
+--- a/rust/protocol/Cargo.toml
++++ b/rust/protocol/Cargo.toml
+@@ -32,6 +32,9 @@ static_assertions = "1.1"
+ subtle = "2.3"
+ x25519-dalek = { version = "2.0.0", features = ["static_secrets"] }
+ hex = "0.4"
++# PORT: Sparse Post-Quantum Ratchet, required by every current Signal client.
++spqr = { git = "https://github.com/signalapp/SparsePostQuantumRatchet.git", tag = "v1.7.0" }
++rand09 = { package = "rand", version = "0.9" }
+ log = "0.4"
+ num_enum = "0.6.1"
+ uuid = "1.1.2"
 diff --git a/rust/protocol/src/proto/sealed_sender.proto b/rust/protocol/src/proto/sealed_sender.proto
 index fee3f70..bf92242 100644
 --- a/rust/protocol/src/proto/sealed_sender.proto
@@ -40,6 +73,296 @@ index fee3f70..bf92242 100644
      }
  
      optional bytes certificate = 1;
+diff --git a/rust/protocol/src/proto/storage.proto b/rust/protocol/src/proto/storage.proto
+index f080feb..6aab0f9 100644
+--- a/rust/protocol/src/proto/storage.proto
++++ b/rust/protocol/src/proto/storage.proto
+@@ -24,6 +24,9 @@ message SessionStructure {
+       bytes  cipher_key = 2;
+       bytes  mac_key    = 3;
+       bytes  iv         = 4;
++      // PORT (as current libsignal): if set, the keys above are empty and are derived
++      // from this seed once the message's SPQR key is known.
++      bytes  seed       = 5;
+     }
+ 
+     repeated MessageKey message_keys = 4;
+@@ -57,6 +60,8 @@ message SessionStructure {
+ 
+   uint32         remote_registration_id    = 10;
+   uint32         local_registration_id     = 11;
++  // PORT: serialized SPQR state (current libsignal field 15); empty = pre-SPQR session.
++  bytes          pq_ratchet_state          = 15;
+ 
+   reserved 12; // no longer used
+   bytes          alice_base_key            = 13;
+diff --git a/rust/protocol/src/proto/wire.proto b/rust/protocol/src/proto/wire.proto
+index 692953f..70a6390 100644
+--- a/rust/protocol/src/proto/wire.proto
++++ b/rust/protocol/src/proto/wire.proto
+@@ -12,6 +12,8 @@ message SignalMessage {
+   optional uint32 counter          = 2;
+   optional uint32 previous_counter = 3;
+   optional bytes  ciphertext       = 4;
++  // PORT: SPQR message (current libsignal). Covered by the MAC like every other field.
++  optional bytes  pq_ratchet       = 5;
+ }
+ 
+ message PreKeySignalMessage {
+diff --git a/rust/protocol/src/protocol.rs b/rust/protocol/src/protocol.rs
+index 857b49d..b19998c 100644
+--- a/rust/protocol/src/protocol.rs
++++ b/rust/protocol/src/protocol.rs
+@@ -63,6 +63,8 @@ pub struct SignalMessage {
+     #[allow(dead_code)]
+     previous_counter: u32,
+     ciphertext: Box<[u8]>,
++    // PORT: SPQR message (wire field 5); empty when the session has no SPQR.
++    pq_ratchet: Box<[u8]>,
+     serialized: Box<[u8]>,
+ }
+ 
+@@ -78,12 +80,14 @@ impl SignalMessage {
+         ciphertext: &[u8],
+         sender_identity_key: &IdentityKey,
+         receiver_identity_key: &IdentityKey,
++        pq_ratchet: &[u8],
+     ) -> Result<Self> {
+         let message = proto::wire::SignalMessage {
+             ratchet_key: Some(sender_ratchet_key.serialize().into_vec()),
+             counter: Some(counter),
+             previous_counter: Some(previous_counter),
+             ciphertext: Some(Vec::<u8>::from(ciphertext)),
++            pq_ratchet: (!pq_ratchet.is_empty()).then(|| pq_ratchet.to_vec()),
+         };
+         let mut serialized = Vec::with_capacity(1 + message.encoded_len() + Self::MAC_LENGTH);
+         serialized.push(((message_version & 0xF) << 4) | CIPHERTEXT_MESSAGE_CURRENT_VERSION);
+@@ -104,10 +108,17 @@ impl SignalMessage {
+             counter,
+             previous_counter,
+             ciphertext: ciphertext.into(),
++            pq_ratchet: pq_ratchet.into(),
+             serialized,
+         })
+     }
+ 
++    /// PORT: the SPQR message carried with this message (empty if none).
++    #[inline]
++    pub fn pq_ratchet(&self) -> &[u8] {
++        &self.pq_ratchet
++    }
++
+     #[inline]
+     pub fn message_version(&self) -> u8 {
+         self.message_version
+@@ -220,6 +231,7 @@ impl TryFrom<&[u8]> for SignalMessage {
+             .ciphertext
+             .ok_or(SignalProtocolError::InvalidProtobufEncoding)?
+             .into_boxed_slice();
++        let pq_ratchet = proto_structure.pq_ratchet.unwrap_or_default().into_boxed_slice();
+ 
+         Ok(SignalMessage {
+             message_version,
+@@ -227,6 +239,7 @@ impl TryFrom<&[u8]> for SignalMessage {
+             counter,
+             previous_counter,
+             ciphertext,
++            pq_ratchet,
+             serialized: Box::from(value),
+         })
+     }
+@@ -925,6 +938,7 @@ mod tests {
+             &ciphertext,
+             &sender_identity_key_pair.public_key.into(),
+             &receiver_identity_key_pair.public_key.into(),
++            &[],
+         )
+     }
+ 
+diff --git a/rust/protocol/src/ratchet.rs b/rust/protocol/src/ratchet.rs
+index d85500e..7bf4455 100644
+--- a/rust/protocol/src/ratchet.rs
++++ b/rust/protocol/src/ratchet.rs
+@@ -6,14 +6,14 @@
+ mod keys;
+ mod params;
+ 
+-pub(crate) use self::keys::{ChainKey, MessageKeys, RootKey};
++pub(crate) use self::keys::{ChainKey, MessageKeyGenerator, MessageKeys, RootKey};
+ pub use self::params::{AliceSignalProtocolParameters, BobSignalProtocolParameters};
+ use crate::protocol::{CIPHERTEXT_MESSAGE_CURRENT_VERSION, CIPHERTEXT_MESSAGE_PRE_KYBER_VERSION};
+ use crate::state::SessionState;
+ use crate::{KeyPair, Result, SessionRecord};
+ use rand::{CryptoRng, Rng};
+ 
+-fn derive_keys(has_kyber: bool, secret_input: &[u8]) -> (RootKey, ChainKey) {
++fn derive_keys(has_kyber: bool, secret_input: &[u8]) -> (RootKey, ChainKey, [u8; 32]) {
+     let label = if has_kyber {
+         b"WhisperText_X25519_SHA-256_CRYSTALS-KYBER-1024".as_slice()
+     } else {
+@@ -30,17 +30,55 @@ fn message_version(has_kyber: bool) -> u8 {
+     }
+ }
+ 
+-fn derive_keys_with_label(label: &[u8], secret_input: &[u8]) -> (RootKey, ChainKey) {
+-    let mut secrets = [0; 64];
++fn derive_keys_with_label(label: &[u8], secret_input: &[u8]) -> (RootKey, ChainKey, [u8; 32]) {
++    // PORT: current libsignal expands 96 bytes: root key, chain key, then the SPQR auth key.
++    // HKDF output is prefix-stable, so the first 64 bytes are unchanged from 0.42.
++    let mut secrets = [0; 96];
+     hkdf::Hkdf::<sha2::Sha256>::new(None, secret_input)
+         .expand(label, &mut secrets)
+         .expect("valid length");
+-    let (root_key_bytes, chain_key_bytes) = secrets.split_at(32);
+ 
+-    let root_key = RootKey::new(root_key_bytes.try_into().expect("correct length"));
+-    let chain_key = ChainKey::new(chain_key_bytes.try_into().expect("correct length"), 0);
++    let root_key = RootKey::new(secrets[0..32].try_into().expect("correct length"));
++    let chain_key = ChainKey::new(secrets[32..64].try_into().expect("correct length"), 0);
++    let pqr_key: [u8; 32] = secrets[64..96].try_into().expect("correct length");
+ 
+-    (root_key, chain_key)
++    (root_key, chain_key, pqr_key)
++}
++
++/// PORT: initial SPQR state, exactly as current libsignal's ratchet.rs builds it. Kyber
++/// (version 4) sessions require SPQR from both sides (min_version V1); pre-Kyber sessions
++/// have none.
++fn initial_pqr_state(
++    has_kyber: bool,
++    pqr_key: &[u8; 32],
++    direction: spqr::Direction,
++    self_session: bool,
++) -> Result<Vec<u8>> {
++    if !has_kyber {
++        return Ok(spqr::empty_state());
++    }
++    #[allow(clippy::needless_update)]
++    let chain_params = spqr::ChainParams {
++        max_jump: if self_session {
++            u32::MAX
++        } else {
++            crate::consts::MAX_FORWARD_JUMPS.try_into().expect("should be <4B")
++        },
++        max_ooo_keys: crate::consts::MAX_MESSAGE_KEYS.try_into().expect("should be <4B"),
++        ..Default::default()
++    };
++    spqr::initial_state(spqr::Params {
++        auth_key: pqr_key,
++        version: spqr::Version::V1,
++        direction,
++        min_version: spqr::Version::V1,
++        chain_params,
++    })
++    .map_err(|e| {
++        crate::SignalProtocolError::InvalidArgument(format!(
++            "post-quantum ratchet: error creating initial state: {e}"
++        ))
++    })
+ }
+ 
+ pub(crate) fn initialize_alice_session<R: Rng + CryptoRng>(
+@@ -84,7 +122,9 @@ pub(crate) fn initialize_alice_session<R: Rng + CryptoRng>(
+     });
+     let has_kyber = parameters.their_kyber_pre_key().is_some();
+ 
+-    let (root_key, chain_key) = derive_keys(has_kyber, &secrets);
++    let (root_key, chain_key, pqr_key) = derive_keys(has_kyber, &secrets);
++    let self_session = local_identity == parameters.their_identity_key();
++    let pqr_state = initial_pqr_state(has_kyber, &pqr_key, spqr::Direction::A2B, self_session)?;
+ 
+     let (sending_chain_root_key, sending_chain_chain_key) = root_key.create_chain(
+         parameters.their_ratchet_key(),
+@@ -97,6 +137,7 @@ pub(crate) fn initialize_alice_session<R: Rng + CryptoRng>(
+         parameters.their_identity_key(),
+         &sending_chain_root_key,
+         &parameters.our_base_key_pair().public_key,
++        pqr_state,
+     )
+     .with_receiver_chain(parameters.their_ratchet_key(), &chain_key)
+     .with_sender_chain(&sending_ratchet_key, &sending_chain_chain_key);
+@@ -161,7 +202,9 @@ pub(crate) fn initialize_bob_session(
+     }
+     let has_kyber = parameters.our_kyber_pre_key_pair().is_some();
+ 
+-    let (root_key, chain_key) = derive_keys(has_kyber, &secrets);
++    let (root_key, chain_key, pqr_key) = derive_keys(has_kyber, &secrets);
++    let self_session = local_identity == parameters.their_identity_key();
++    let pqr_state = initial_pqr_state(has_kyber, &pqr_key, spqr::Direction::B2A, self_session)?;
+ 
+     let session = SessionState::new(
+         message_version(has_kyber),
+@@ -169,6 +212,7 @@ pub(crate) fn initialize_bob_session(
+         parameters.their_identity_key(),
+         &root_key,
+         parameters.their_base_key(),
++        pqr_state,
+     )
+     .with_sender_chain(parameters.our_ratchet_key_pair(), &chain_key);
+ 
+diff --git a/rust/protocol/src/ratchet/keys.rs b/rust/protocol/src/ratchet/keys.rs
+index b85784e..3c333e7 100644
+--- a/rust/protocol/src/ratchet/keys.rs
++++ b/rust/protocol/src/ratchet/keys.rs
+@@ -8,6 +8,26 @@ use arrayref::array_ref;
+ use crate::{crypto, PrivateKey, PublicKey, Result};
+ use std::fmt;
+ 
++/// PORT: message keys, either already derived (pre-SPQR skipped keys) or as a seed.
++pub(crate) enum MessageKeyGenerator {
++    Keys(MessageKeys),
++    Seed(Vec<u8>, u32),
++}
++
++impl MessageKeyGenerator {
++    pub(crate) fn generate_keys(self, pqr_key: spqr::MessageKey) -> Option<MessageKeys> {
++        match self {
++            Self::Seed(seed, counter) => Some(MessageKeys::derive_keys_with_salt(
++                &seed,
++                pqr_key.as_deref(),
++                counter,
++            )),
++            // Keys stored before SPQR can't take a PQR key.
++            Self::Keys(keys) => pqr_key.is_none().then_some(keys),
++        }
++    }
++}
++
+ pub(crate) struct MessageKeys {
+     cipher_key: [u8; 32],
+     mac_key: [u8; 32],
+@@ -17,8 +37,17 @@ pub(crate) struct MessageKeys {
+ 
+ impl MessageKeys {
+     pub(crate) fn derive_keys(input_key_material: &[u8], counter: u32) -> Self {
++        Self::derive_keys_with_salt(input_key_material, None, counter)
++    }
++
++    /// PORT: current libsignal mixes the message's SPQR key in as the HKDF salt.
++    pub(crate) fn derive_keys_with_salt(
++        input_key_material: &[u8],
++        salt: Option<&[u8]>,
++        counter: u32,
++    ) -> Self {
+         let mut okm = [0; 80];
+-        hkdf::Hkdf::<sha2::Sha256>::new(None, input_key_material)
++        hkdf::Hkdf::<sha2::Sha256>::new(salt, input_key_material)
+             .expand(b"WhisperMessageKeys", &mut okm)
+             .expect("valid output length");
+ 
+@@ -91,6 +120,12 @@ impl ChainKey {
+         }
+     }
+ 
++    /// PORT: the input key material of this index's message keys, kept unexpanded so the
++    /// SPQR key that arrives with the message can still be mixed in.
++    pub(crate) fn message_key_seed(&self) -> Vec<u8> {
++        self.calculate_base_material(Self::MESSAGE_KEY_SEED).to_vec()
++    }
++
+     pub(crate) fn message_keys(&self) -> MessageKeys {
+         MessageKeys::derive_keys(
+             &self.calculate_base_material(Self::MESSAGE_KEY_SEED),
 diff --git a/rust/protocol/src/sealed_sender.rs b/rust/protocol/src/sealed_sender.rs
 index 6ac4cf4..acc5990 100644
 --- a/rust/protocol/src/sealed_sender.rs
@@ -222,3 +545,235 @@ index 6ac4cf4..acc5990 100644
 +    assert!(SenderCertificate::deserialize(&unknown).is_err());
 +    Ok(())
 +}
+diff --git a/rust/protocol/src/session_cipher.rs b/rust/protocol/src/session_cipher.rs
+index 254ca17..1bc8d23 100644
+--- a/rust/protocol/src/session_cipher.rs
++++ b/rust/protocol/src/session_cipher.rs
+@@ -8,7 +8,7 @@ use std::time::SystemTime;
+ use rand::{CryptoRng, Rng};
+ 
+ use crate::consts::{MAX_FORWARD_JUMPS, MAX_UNACKNOWLEDGED_SESSION_AGE};
+-use crate::ratchet::{ChainKey, MessageKeys};
++use crate::ratchet::{ChainKey, MessageKeyGenerator, MessageKeys};
+ use crate::state::{InvalidSessionError, SessionState};
+ use crate::{
+     session, CiphertextMessage, CiphertextMessageType, Direction, IdentityKeyStore, KeyPair,
+@@ -33,7 +33,19 @@ pub async fn message_encrypt(
+ 
+     let chain_key = session_state.get_sender_chain_key()?;
+ 
+-    let message_keys = chain_key.message_keys();
++    // PORT: advance SPQR and mix its key into this message's keys (current libsignal's
++    // OutgoingTripleRatchet::encrypt). An empty (pre-SPQR) state yields no key and no message.
++    let pq_send = spqr::send(session_state.pq_ratchet_state(), &mut rand09::rng()).map_err(|e| {
++        SignalProtocolError::InvalidState(
++            "message_encrypt",
++            format!("post-quantum ratchet send error: {e}"),
++        )
++    })?;
++    let message_keys = MessageKeys::derive_keys_with_salt(
++        &chain_key.message_key_seed(),
++        pq_send.key.as_deref(),
++        chain_key.index(),
++    );
+ 
+     let sender_ephemeral = session_state.sender_ratchet_key()?;
+     let previous_counter = session_state.previous_counter();
+@@ -89,6 +101,7 @@ pub async fn message_encrypt(
+             &ctext,
+             &local_identity_key,
+             &their_identity_key,
++            &pq_send.msg,
+         )?;
+ 
+         let kyber_payload = items
+@@ -116,10 +129,12 @@ pub async fn message_encrypt(
+             &ctext,
+             &local_identity_key,
+             &their_identity_key,
++            &pq_send.msg,
+         )?)
+     };
+ 
+     session_state.set_sender_chain_key(&chain_key.next_chain_key());
++    session_state.set_pq_ratchet_state(pq_send.state);
+ 
+     // XXX why is this check after everything else?!!
+     if !identity_store
+@@ -583,7 +598,7 @@ fn decrypt_message_with_state<R: Rng + CryptoRng>(
+     let their_ephemeral = ciphertext.sender_ratchet_key();
+     let counter = ciphertext.counter();
+     let chain_key = get_or_create_chain_key(state, their_ephemeral, remote_address, csprng)?;
+-    let message_keys = get_or_create_message_key(
++    let message_key_gen = get_or_create_message_key(
+         state,
+         their_ephemeral,
+         remote_address,
+@@ -592,6 +607,20 @@ fn decrypt_message_with_state<R: Rng + CryptoRng>(
+         counter,
+     )?;
+ 
++    // PORT: SPQR receive (current libsignal's TripleRatchet::decrypt). The new SPQR state is
++    // only kept if the message authenticates and decrypts; the caller works on a clone.
++    let pq_recv = spqr::recv(state.pq_ratchet_state(), &ciphertext.pq_ratchet().to_vec())
++        .map_err(|e| {
++            log::warn!("post-quantum ratchet error for {}: {}", remote_address, e);
++            SignalProtocolError::InvalidMessage(original_message_type, "post-quantum ratchet error")
++        })?;
++    let message_keys = message_key_gen.generate_keys(pq_recv.key).ok_or(
++        SignalProtocolError::InvalidMessage(
++            original_message_type,
++            "post-quantum key for a pre-SPQR message key",
++        ),
++    )?;
++
+     let their_identity_key =
+         state
+             .remote_identity_key()?
+@@ -638,6 +667,7 @@ fn decrypt_message_with_state<R: Rng + CryptoRng>(
+     };
+ 
+     state.clear_unacknowledged_pre_key_message();
++    state.set_pq_ratchet_state(pq_recv.state);
+ 
+     Ok(ptext)
+ }
+@@ -685,7 +715,7 @@ fn get_or_create_message_key(
+     original_message_type: CiphertextMessageType,
+     chain_key: &ChainKey,
+     counter: u32,
+-) -> Result<MessageKeys> {
++) -> Result<MessageKeyGenerator> {
+     let chain_index = chain_key.index();
+ 
+     if chain_index > counter {
+@@ -733,11 +763,17 @@ fn get_or_create_message_key(
+     let mut chain_key = chain_key.clone();
+ 
+     while chain_key.index() < counter {
+-        let message_keys = chain_key.message_keys();
+-        state.set_message_keys(their_ephemeral, &message_keys)?;
++        state.set_message_key_seed(
++            their_ephemeral,
++            chain_key.message_key_seed(),
++            chain_key.index(),
++        )?;
+         chain_key = chain_key.next_chain_key();
+     }
+ 
+     state.set_receiver_chain_key(their_ephemeral, &chain_key.next_chain_key())?;
+-    Ok(chain_key.message_keys())
++    Ok(MessageKeyGenerator::Seed(
++        chain_key.message_key_seed(),
++        chain_key.index(),
++    ))
+ }
+diff --git a/rust/protocol/src/state/session.rs b/rust/protocol/src/state/session.rs
+index 6b8d216..0403f69 100644
+--- a/rust/protocol/src/state/session.rs
++++ b/rust/protocol/src/state/session.rs
+@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
+ use prost::Message;
+ use subtle::ConstantTimeEq;
+ 
+-use crate::ratchet::{ChainKey, MessageKeys, RootKey};
++use crate::ratchet::{ChainKey, MessageKeyGenerator, MessageKeys, RootKey};
+ use crate::{kem, IdentityKey, KeyPair, PrivateKey, PublicKey, SignalProtocolError};
+ 
+ use crate::consts;
+@@ -104,6 +104,7 @@ impl SessionState {
+         their_identity: &IdentityKey,
+         root_key: &RootKey,
+         alice_base_key: &PublicKey,
++        pq_ratchet_state: Vec<u8>,
+     ) -> Self {
+         Self {
+             session: SessionStructure {
+@@ -119,10 +120,20 @@ impl SessionState {
+                 remote_registration_id: 0,
+                 local_registration_id: 0,
+                 alice_base_key: alice_base_key.serialize().into_vec(),
++                pq_ratchet_state,
+             },
+         }
+     }
+ 
++    /// PORT: serialized SPQR state; empty for sessions created without SPQR.
++    pub(crate) fn pq_ratchet_state(&self) -> &Vec<u8> {
++        &self.session.pq_ratchet_state
++    }
++
++    pub(crate) fn set_pq_ratchet_state(&mut self, state: Vec<u8>) {
++        self.session.pq_ratchet_state = state;
++    }
++
+     pub(crate) fn alice_base_key(&self) -> &[u8] {
+         // Check the length before returning?
+         &self.session.alice_base_key
+@@ -215,6 +226,11 @@ impl SessionState {
+         if self.session.sender_chain.is_none() {
+             return Ok(false);
+         }
++        // PORT: current clients reject Kyber-era (v4) sessions that carry no SPQR, so a session
++        // created by this library before SPQR is not usable: make the app build a new one.
++        if self.session.session_version >= 4 && self.session.pq_ratchet_state.is_empty() {
++            return Ok(false);
++        }
+         if let Some(pending_pre_key) = &self.session.pending_pre_key {
+             let creation_timestamp =
+                 SystemTime::UNIX_EPOCH + Duration::from_secs(pending_pre_key.timestamp);
+@@ -376,7 +392,7 @@ impl SessionState {
+         &mut self,
+         sender: &PublicKey,
+         counter: u32,
+-    ) -> Result<Option<MessageKeys>, InvalidSessionError> {
++    ) -> Result<Option<MessageKeyGenerator>, InvalidSessionError> {
+         if let Some(mut chain_and_index) = self.get_receiver_chain(sender)? {
+             let message_key_idx = chain_and_index
+                 .0
+@@ -387,6 +403,11 @@ impl SessionState {
+             if let Some(position) = message_key_idx {
+                 let message_key = chain_and_index.0.message_keys.remove(position);
+ 
++                if !message_key.seed.is_empty() {
++                    self.session.receiver_chains[chain_and_index.1] = chain_and_index.0;
++                    return Ok(Some(MessageKeyGenerator::Seed(message_key.seed, counter)));
++                }
++
+                 let cipher_key_bytes = message_key
+                     .cipher_key
+                     .try_into()
+@@ -404,23 +425,26 @@ impl SessionState {
+ 
+                 // Update with message key removed
+                 self.session.receiver_chains[chain_and_index.1] = chain_and_index.0;
+-                return Ok(Some(keys));
++                return Ok(Some(MessageKeyGenerator::Keys(keys)));
+             }
+         }
+ 
+         Ok(None)
+     }
+ 
+-    pub(crate) fn set_message_keys(
++    /// PORT: skipped message keys are kept as seeds (see storage.proto).
++    pub(crate) fn set_message_key_seed(
+         &mut self,
+         sender: &PublicKey,
+-        message_keys: &MessageKeys,
++        seed: Vec<u8>,
++        counter: u32,
+     ) -> Result<(), InvalidSessionError> {
+         let new_keys = session_structure::chain::MessageKey {
+-            cipher_key: message_keys.cipher_key().to_vec(),
+-            mac_key: message_keys.mac_key().to_vec(),
+-            iv: message_keys.iv().to_vec(),
+-            index: message_keys.counter(),
++            cipher_key: vec![],
++            mac_key: vec![],
++            iv: vec![],
++            index: counter,
++            seed,
+         };
+ 
+         let chain_and_index = self
