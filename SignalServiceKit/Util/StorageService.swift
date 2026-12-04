@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import SwiftProtobuf
 import LibSignalClient
 import SignalCoreKit
 

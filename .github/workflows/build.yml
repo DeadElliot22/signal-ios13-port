@@ -6,7 +6,7 @@ on:
       report_as:
         description: "Version string reported to Signal servers (marketing.build)"
         required: false
-        default: "7.96.0.1377"
+        default: "8.38.1.2026"
 
 jobs:
   build:
@@ -37,6 +37,37 @@ jobs:
           path: Pods
           key: pods-${{ hashFiles('Podfile.lock') }}-${{ github.run_number }}
           restore-keys: pods-${{ hashFiles('Podfile.lock') }}-
+
+      - name: Cache libsignal build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            libsignal/target
+          key: libsignal-v0.42.0-${{ hashFiles('port/libsignal/*.patch') }}
+          restore-keys: libsignal-v0.42.0-
+
+      - name: Build patched libsignal (v0.42.0 + port/libsignal patch)
+        run: |
+          set -euxo pipefail
+          # Checkout into libsignal/ even if the cache already restored libsignal/target.
+          mkdir -p libsignal
+          cd libsignal
+          if [ ! -d .git ]; then
+            git init -q
+            git remote add origin https://github.com/signalapp/libsignal.git
+          fi
+          git fetch -q --depth 1 origin tag v0.42.0
+          git checkout -q -f FETCH_HEAD
+          git apply ../port/libsignal/v0.42.0-port.patch
+          command -v protoc || brew install protobuf
+          command -v cmake || brew install cmake
+          rustup toolchain install "$(cat rust-toolchain)" --profile minimal --target aarch64-apple-ios
+          # The port's own Rust changes (sealed-sender certificate encodings, trust roots).
+          cargo test -p libsignal-protocol --lib sealed_sender
+          CARGO_BUILD_TARGET=aarch64-apple-ios swift/build_ffi.sh --release
+          ls -la target/aarch64-apple-ios/release/libsignal_ffi.a
 
       - name: Ruby deps
         run: |
@@ -233,10 +264,6 @@ jobs:
             "$APP/PlugIns/SignalNSE.appex/SignalNSE" \
             "$APP/PlugIns/SignalShareExtension.appex/SignalShareExtension"
 
-          # libsignal 0.42 only knows the retired CDSI enclave; point it at the current one
-          # (contact lookup). See port/patch_libsignal_cdsi.py and PORTING.md post-mortem 7.
-          python3 port/patch_libsignal_cdsi.py "$APP/Frameworks/LibSignalClient.framework/LibSignalClient"
-
           # ad-hoc sign innermost first: frameworks AND loose dylibs, then extensions, then the app.
           # *.dylib matters: libswift_Concurrency.dylib must be re-signed ad hoc as well.
           find "$APP/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -print0 2>/dev/null |
@@ -324,8 +351,12 @@ jobs:
           exes = [app + "/Signal"] + [app + "/PlugIns/%s/%s" % (e, e[:-6]) for e in os.listdir(app + "/PlugIns") if e.endswith(".appex")]
           if subprocess.run(["python3", "port/strong_link_concurrency.py", "--check"] + exes).returncode:
               fail.append("libswift_Concurrency still weak-linked")
-          if subprocess.run(["python3", "port/patch_libsignal_cdsi.py", app + "/Frameworks/LibSignalClient.framework/LibSignalClient", "--check"]).returncode:
-              fail.append("libsignal still on the retired CDSI enclave")
+          # PORT: libsignal is built from source with the current CDSI enclave (port/libsignal).
+          lsc = open(app + "/Frameworks/LibSignalClient.framework/LibSignalClient", "rb").read()
+          if bytes.fromhex("0f6fd79cdfdaa5b2e6337f534d3baf999318b0c462a7ac1f41297a3e4b424a57") in lsc or              bytes.fromhex("15637fa1e54fe655176d3df1a9f94b87c01ed377acaa570682dc5d72c95ef07b") not in lsc:
+              fail.append("LibSignalClient is not the patched source build (CDSI enclave)")
+          if b"BUkY0I+9+oPgDCn4+Ac6Iu813yvqkDr/ga8DzLxFxuk6" not in lsc:
+              fail.append("LibSignalClient is not the patched source build (trust root)")
           print("FAILURES:", fail or "none")
           sys.exit(1 if fail else 0)
           PY

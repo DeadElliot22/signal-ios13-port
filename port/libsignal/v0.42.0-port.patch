@@ -1,0 +1,224 @@
+diff --git a/rust/attest/src/cds2.rs b/rust/attest/src/cds2.rs
+index 4ef3f10..7e2f5af 100644
+--- a/rust/attest/src/cds2.rs
++++ b/rust/attest/src/cds2.rs
+@@ -22,7 +22,7 @@ const ACCEPTABLE_SW_ADVISORIES: &SmallMap<MREnclave, &'static [&'static str], 2>
+             &["INTEL-SA-00657"] as &[&str],
+         ),
+         (
+-            hex!("0f6fd79cdfdaa5b2e6337f534d3baf999318b0c462a7ac1f41297a3e4b424a57"),
++            hex!("15637fa1e54fe655176d3df1a9f94b87c01ed377acaa570682dc5d72c95ef07b"),
+             &["INTEL-SA-00615", "INTEL-SA-00657"] as &[&str],
+         ),
+     ]);
+diff --git a/rust/attest/src/constants.rs b/rust/attest/src/constants.rs
+index 2d8d94f..3f410af 100644
+--- a/rust/attest/src/constants.rs
++++ b/rust/attest/src/constants.rs
+@@ -11,7 +11,7 @@ use crate::tpm2snp::tpm2;
+ use crate::util::SmallMap;
+ 
+ pub const ENCLAVE_ID_CDSI_STAGING: &[u8] =
+-    &hex!("0f6fd79cdfdaa5b2e6337f534d3baf999318b0c462a7ac1f41297a3e4b424a57");
++    &hex!("15637fa1e54fe655176d3df1a9f94b87c01ed377acaa570682dc5d72c95ef07b");
+ pub const ENCLAVE_ID_SVR2_STAGING: &[u8] =
+     &hex!("acb1973aa0bbbd14b3b4e06f145497d948fd4a98efc500fcce363b3b743ec482");
+ pub const ENCLAVE_ID_SVR3_SGX_STAGING: &[u8] =
+diff --git a/rust/protocol/src/proto/sealed_sender.proto b/rust/protocol/src/proto/sealed_sender.proto
+index fee3f70..bf92242 100644
+--- a/rust/protocol/src/proto/sealed_sender.proto
++++ b/rust/protocol/src/proto/sealed_sender.proto
+@@ -25,6 +25,11 @@ message SenderCertificate {
+         optional fixed64           expires       = 3;
+         optional bytes             identityKey   = 4;
+         optional ServerCertificate signer        = 5;
++        // PORT: newer encodings (current libsignal: oneof senderUuid / oneof signer). The
++        // server now always sends the sender UUID as 16 raw bytes and may reference a
++        // well-known server certificate by ID instead of embedding it.
++        optional bytes             senderUuidBytes = 7;
++        optional uint32            signerId        = 8;
+     }
+ 
+     optional bytes certificate = 1;
+diff --git a/rust/protocol/src/sealed_sender.rs b/rust/protocol/src/sealed_sender.rs
+index 6ac4cf4..acc5990 100644
+--- a/rust/protocol/src/sealed_sender.rs
++++ b/rust/protocol/src/sealed_sender.rs
+@@ -171,6 +171,52 @@ pub struct SenderCertificate {
+     signature: Vec<u8>,
+ }
+ 
++/// PORT: the sealed-sender trust roots of Signal production (see SenderCertificate::validate).
++const PRODUCTION_TRUST_ROOT_2019: &str = "BXu6QIKVz5MA8gstzfOgRQGqyLqOwNKHL6INkv3IHWMF";
++const PRODUCTION_TRUST_ROOT_CURRENT: &str = "BUkY0I+9+oPgDCn4+Ac6Iu813yvqkDr/ga8DzLxFxuk6";
++
++fn base64_trust_root(s: &str) -> Vec<u8> {
++    // Standard-alphabet base64 for the two constants above; avoids a new dependency.
++    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++    let mut out = Vec::new();
++    let mut buf = 0u32;
++    let mut bits = 0;
++    for c in s.bytes().filter(|&c| c != b'=') {
++        let v = ALPHABET.iter().position(|&a| a == c).expect("constant is valid base64");
++        buf = (buf << 6) | v as u32;
++        bits += 6;
++        if bits >= 8 {
++            bits -= 8;
++            out.push((buf >> bits) as u8);
++        }
++    }
++    out
++}
++
++/// PORT: server certificates that current sender certificates reference by ID instead of
++/// embedding, copied from current libsignal's KNOWN_SERVER_CERTIFICATES (serialized
++/// ServerCertificate messages). The certificate is still validated against the app's trust
++/// root exactly as an embedded one would be, so this table grants no trust by itself.
++const KNOWN_SERVER_CERTIFICATES: &[(u32, &str)] = &[
++    (
++        2,
++        "0a25080212210539450d63ebd0752c0fd4038b9d07a916f5e174b756d409b5ca79f4c97400631e124064c5a38b1e927497d3d4786b101a623ab34a7da3954fae126b04dba9d7a3604ed88cdc8550950f0d4a9134ceb7e19b94139151d2c3d6e1c81e9d1128aafca806",
++    ),
++    (
++        3,
++        "0a250803122105bc9d1d290be964810dfa7e94856480a3f7060d004c9762c24c575a1522353a5a1240c11ec3c401eb0107ab38f8600e8720a63169e0e2eb8a3fae24f63099f85ea319c3c1c46d3454706ae2a679d1fee690a488adda98a2290b66c906bb60295ed781",
++    ),
++];
++
++fn known_server_certificate(id: u32) -> Result<ServerCertificate> {
++    let (_, hex_cert) = KNOWN_SERVER_CERTIFICATES
++        .iter()
++        .find(|(known_id, _)| *known_id == id)
++        .ok_or(SignalProtocolError::InvalidProtobufEncoding)?;
++    let bytes = hex::decode(hex_cert).map_err(|_| SignalProtocolError::InvalidProtobufEncoding)?;
++    ServerCertificate::deserialize(&bytes)
++}
++
+ impl SenderCertificate {
+     pub fn deserialize(data: &[u8]) -> Result<Self> {
+         let pb = proto::sealed_sender::SenderCertificate::decode(data)
+@@ -192,12 +238,19 @@ impl SenderCertificate {
+         let expiration = certificate_data
+             .expires
+             .ok_or(SignalProtocolError::InvalidProtobufEncoding)?;
+-        let signer_pb = certificate_data
+-            .signer
+-            .ok_or(SignalProtocolError::InvalidProtobufEncoding)?;
+-        let sender_uuid = certificate_data
+-            .sender_uuid
+-            .ok_or(SignalProtocolError::InvalidProtobufEncoding)?;
++        // PORT: accept the current encodings as well as the 2024 ones (see the proto).
++        let signer = match (certificate_data.signer, certificate_data.signer_id) {
++            (Some(signer_pb), _) => ServerCertificate::deserialize(&signer_pb.encode_to_vec())?,
++            (None, Some(id)) => known_server_certificate(id)?,
++            (None, None) => return Err(SignalProtocolError::InvalidProtobufEncoding),
++        };
++        let sender_uuid = match (certificate_data.sender_uuid, certificate_data.sender_uuid_bytes) {
++            (Some(uuid_str), _) => uuid_str,
++            (None, Some(raw)) => uuid::Uuid::from_slice(&raw)
++                .map_err(|_| SignalProtocolError::InvalidProtobufEncoding)?
++                .to_string(),
++            (None, None) => return Err(SignalProtocolError::InvalidProtobufEncoding),
++        };
+         let sender_e164 = certificate_data.sender_e164;
+ 
+         let key = PublicKey::try_from(
+@@ -206,9 +259,6 @@ impl SenderCertificate {
+                 .ok_or(SignalProtocolError::InvalidProtobufEncoding)?[..],
+         )?;
+ 
+-        let signer_bits = signer_pb.encode_to_vec();
+-        let signer = ServerCertificate::deserialize(&signer_bits)?;
+-
+         Ok(Self {
+             signer,
+             key,
+@@ -239,6 +289,8 @@ impl SenderCertificate {
+             expires: Some(expiration),
+             identity_key: Some(key.serialize().to_vec()),
+             signer: Some(signer.to_protobuf()?),
++            sender_uuid_bytes: None,
++            signer_id: None,
+         };
+ 
+         let certificate = certificate_pb.encode_to_vec();
+@@ -265,7 +317,15 @@ impl SenderCertificate {
+     }
+ 
+     pub fn validate(&self, trust_root: &PublicKey, validation_time: u64) -> Result<bool> {
+-        if !self.signer.validate(trust_root)? {
++        // PORT: Signal now runs two production sealed-sender trust roots; current clients trust
++        // both (Signal-iOS kUDTrustRoots, Signal-Android UNIDENTIFIED_SENDER_TRUST_ROOTS). This
++        // 2024 app passes only the first, so accept the second alongside it, and only then.
++        let mut signed_by_root = self.signer.validate(trust_root)?;
++        if !signed_by_root && trust_root.serialize()[..] == base64_trust_root(PRODUCTION_TRUST_ROOT_2019)[..] {
++            let second = PublicKey::deserialize(&base64_trust_root(PRODUCTION_TRUST_ROOT_CURRENT))?;
++            signed_by_root = self.signer.validate(&second)?;
++        }
++        if !signed_by_root {
+             log::error!("received server certificate not signed by trust root");
+             return Ok(false);
+         }
+@@ -2115,3 +2175,62 @@ fn test_lossless_round_trip() -> Result<()> {
+     assert!(sender_certificate.validate(&trust_root.public_key()?, 31336)?);
+     Ok(())
+ }
++
++#[test]
++fn test_port_current_sender_certificate_encoding() -> Result<()> {
++    // PORT: a certificate as the server issues it today: sender UUID as 16 raw bytes (field 7)
++    // and the production server certificate referenced by ID 3 (field 8) instead of embedded.
++    let identity = KeyPair::generate(&mut rand::rngs::OsRng);
++    let uuid = uuid::Uuid::parse_str("9d0652a3-dcc3-4d11-975f-74d61598733f").expect("valid");
++    let certificate = proto::sealed_sender::sender_certificate::Certificate {
++        sender_e164: None,
++        sender_uuid: None,
++        sender_device: Some(2),
++        expires: Some(31337),
++        identity_key: Some(identity.public_key.serialize().to_vec()),
++        signer: None,
++        sender_uuid_bytes: Some(uuid.as_bytes().to_vec()),
++        signer_id: Some(3),
++    }
++    .encode_to_vec();
++    let serialized = proto::sealed_sender::SenderCertificate {
++        certificate: Some(certificate),
++        signature: Some(vec![0u8; 64]),
++    }
++    .encode_to_vec();
++
++    let parsed = SenderCertificate::deserialize(&serialized)?;
++    assert_eq!(parsed.sender_uuid()?, "9d0652a3-dcc3-4d11-975f-74d61598733f");
++    assert_eq!(parsed.signer()?.key_id()?, 3);
++    assert_eq!(parsed.key()?, identity.public_key);
++    // The zero signature must still be rejected: the referenced certificate grants no trust.
++    let production_trust_root = PublicKey::deserialize(
++        &base64_trust_root(PRODUCTION_TRUST_ROOT_CURRENT),
++    )?;
++    assert!(parsed.signer()?.validate(&production_trust_root)?);
++    assert!(!parsed.validate(&production_trust_root, 1)?);
++    // Through the 2019 root the app passes: the server certificate is accepted via the second
++    // root, and the zero signature is still rejected.
++    let root_2019 = PublicKey::deserialize(&base64_trust_root(PRODUCTION_TRUST_ROOT_2019))?;
++    assert!(!parsed.signer()?.validate(&root_2019)?);
++    assert!(!parsed.validate(&root_2019, 1)?);
++
++    // An unknown signer ID is a parse error, not a panic.
++    let unknown = proto::sealed_sender::SenderCertificate {
++        certificate: Some(
++            proto::sealed_sender::sender_certificate::Certificate {
++                signer_id: Some(0x1234),
++                sender_uuid_bytes: Some(uuid.as_bytes().to_vec()),
++                sender_device: Some(2),
++                expires: Some(31337),
++                identity_key: Some(identity.public_key.serialize().to_vec()),
++                ..Default::default()
++            }
++            .encode_to_vec(),
++        ),
++        signature: Some(vec![0u8; 64]),
++    }
++    .encode_to_vec();
++    assert!(SenderCertificate::deserialize(&unknown).is_err());
++    Ok(())
++}

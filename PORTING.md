@@ -337,3 +337,40 @@ the current service and primaries.
 Also seen and left alone: `GET /v1/config` is 404 (upstream moved to `/v2/config`); remote config
 stays at its defaults. `PUT v1/profile` is 422 from this client, so it can't overwrite the
 profile, which is the right outcome for a linked device.
+
+### Post-mortem 8: linked and synced, but no messages: libsignal 0.42 vs current sealed sender
+
+After re-linking on build 73, the iPhone decrypted the synced contact store (26 records, no
+errors). Messages still went nowhere: a Note-to-Self from the Android never arrived, and the app
+looped on `LibSignalClient.SignalError` code 6 (`protobufError`) right after every
+`GET v1/certificate/delivery`.
+
+**Sealed-sender certificates.** Signal-Server's `CertificateGenerator` now always writes the sender
+UUID as 16 raw bytes (`Certificate.uuidBytes`, field 7). It may also reference the server
+certificate by ID (`signer.id`, field 8) instead of embedding it (field 5). libsignal 0.42 requires
+the string `senderUuid` (6) and an embedded signer, so it can parse neither its own certificate
+(no sending) nor any incoming sealed-sender message (almost all receiving). On top of that,
+current clients trust **two** production sealed-sender roots: `BXu6QIKV…` (2019, the only one 7.5
+knows) and `BUkY0I+9…`, which signs server certificate 3.
+
+That can't be binary-patched, so CI now builds libsignal v0.42.0 from source with
+`port/libsignal/v0.42.0-port.patch` (Podfile: `pod 'LibSignalClient', path: 'libsignal'`):
+
+- `SenderCertificate::deserialize` accepts `uuidBytes` and `signer.id`. IDs 2 and 3 are resolved
+  from the same known-certificate table current libsignal uses. A referenced certificate is
+  validated against the trust root exactly like an embedded one, so the table grants no trust.
+- `SenderCertificate::validate` also accepts the current production root, but only when the app
+  passed the 2019 production root. That's the same pair upstream iOS, Android and Desktop trust.
+- The CDSI enclave change from post-mortem 7 moves into the source (`cds2.rs` advisories,
+  `constants.rs`). The binary patch step is gone, and the CI assertion now checks the built
+  library for the current enclave and trust root.
+- `cargo test -p libsignal-protocol --lib sealed_sender` runs in CI, with a new test for the
+  current encoding (ID 3 signer, byte UUID, a zero signature still rejected via both roots).
+
+**Contact records.** Current primaries write `ContactRecord.aciBinary`/`pniBinary` (25/26) and
+may leave the string `aci`/`pni` empty. 7.5 logged "Can't merge record with invalid identifiers:
+hasAci? false hasPni? false" for every contact. `StorageServiceContact` now falls back to the
+binary fields.
+
+Still open: CDSI's post-quantum Noise handshake (`Noise_NKhfs_25519+Kyber1024`, required by the
+current enclave; 0.42 speaks only `Noise_NK_25519`), so lookup by phone number still fails.

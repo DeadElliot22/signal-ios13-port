@@ -14,7 +14,10 @@ pod 'SignalCoreKit', git: 'https://github.com/signalapp/SignalCoreKit', testspec
 # pod 'SignalCoreKit', path: '../SignalCoreKit', testspecs: ["Tests"]
 
 ENV['LIBSIGNAL_FFI_PREBUILD_CHECKSUM'] = '76d61ea2ac18848e0c29f1adbfd220b521bc728840eb2dc91cb71c49c6d91624'
-pod 'LibSignalClient', git: 'https://github.com/signalapp/libsignal.git', tag: 'v0.42.0', testspecs: ["Tests"]
+# PORT: libsignal v0.42.0 + port/libsignal/v0.42.0-port.patch, built from source by CI
+# (step "Build patched libsignal"); the prebuilt archive can't parse current sealed-sender
+# certificates. See PORTING.md post-mortem 8.
+pod 'LibSignalClient', path: 'libsignal'
 # pod 'LibSignalClient', path: '../libsignal-client', testspecs: ["Tests"]
 
 pod 'blurhash', git: 'https://github.com/signalapp/blurhash', branch: 'signal-master'

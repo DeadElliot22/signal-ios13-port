@@ -128,10 +128,15 @@ struct StorageServiceContact {
         } else {
             unregisteredAtTimestamp = contactRecord.unregisteredAtTimestamp
         }
+        // PORT: current primaries store the ACI/PNI as 16 raw bytes in aciBinary (25) /
+        // pniBinary (26), which this proto predates, and may leave the string fields empty.
+        let newerFields = PortCompat.lengthDelimitedFields(contactRecord.unknownFields?.data ?? Data())
+        let aciBinary = newerFields[25].flatMap { PortCompat.uuid(fromBinary: $0) }.map { Aci(fromUUID: $0) }
+        let pniBinary = newerFields[26].flatMap { PortCompat.uuid(fromBinary: $0) }.map { Pni(fromUUID: $0) }
         self.init(
-            aci: contactRecord.aci.flatMap { Aci.parseFrom(aciString: $0) },
+            aci: contactRecord.aci.flatMap { Aci.parseFrom(aciString: $0) } ?? aciBinary,
             phoneNumber: E164.expectNilOrValid(stringValue: contactRecord.e164),
-            pni: contactRecord.pni.flatMap { Pni.parseFrom(pniString: $0) },
+            pni: contactRecord.pni.flatMap { Pni.parseFrom(pniString: $0) } ?? pniBinary,
             unregisteredAtTimestamp: unregisteredAtTimestamp
         )
     }

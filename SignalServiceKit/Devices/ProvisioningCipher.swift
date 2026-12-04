@@ -255,6 +255,14 @@ public enum PortCompat {
         return result
     }
 
+    /// A UUID from its 16-byte binary form (the *Binary service-id fields); nil for any other length.
+    public static func uuid(fromBinary raw: Data) -> UUID? {
+        guard raw.count == 16 else { return nil }
+        let b = [UInt8](raw)
+        return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+                           b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
+    }
+
     /// The master key ("SVR key") for an account entropy pool, exactly as libsignal's
     /// AccountEntropyPool::derive_svr_key: HKDF-SHA256 over the 64 ASCII characters, no salt,
     /// info "20240801_SIGNAL_SVR_MASTER_KEY", 32 bytes. Nil if the pool isn't 64 characters.

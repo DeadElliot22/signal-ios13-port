@@ -5,6 +5,7 @@
 
 import Contacts
 import Foundation
+import SwiftProtobuf
 import LibSignalClient
 
 extension Notification.Name {
