@@ -398,3 +398,39 @@ the request) broke the socket. iOS 13 then does default server-trust evaluation 
 the session delegate, so Signal's privately rooted chat certificate fails with -1202. Back to
 `webSocketTask(with: URL)`. The Authorization header reaches the upgrade request through
 `configuration.httpAdditionalHeaders`, which `SSKWebSocketNative` already fills from the request.
+
+### Post-mortem 10: SPQR, or why current Signal discarded everything the iPhone sent
+
+With the websocket authenticated, sends reached the server (200), but recipients never showed
+them. The user's own Android showed "Chat session refreshed" in Note to Self, meaning it had
+received the iPhone's message and failed to decrypt it. Current libsignal (`ratchet.rs`) creates
+every session with the Sparse Post-Quantum Ratchet required:
+
+    min_version: spqr::Version::V1, // Require that all clients speak SPQR
+
+libsignal 0.42 predates SPQR, so its messages are rejected and it can't read theirs either.
+That's also why the server demands the `spqr` capability at linking (post-mortem 6).
+
+`port/libsignal/v0.42.0-port.patch` backports SPQR into 0.42, mirroring current libsignal
+(SparsePostQuantumRatchet v1.7.0):
+
+- **Handshake:** PQXDH expands 96 bytes instead of 64. HKDF output is prefix-stable, so root
+  and chain keys are unchanged, and bytes 64..96 are the SPQR auth key. The initial state is
+  built as current libsignal does: V1, min V1, A2B for the initiator and B2A for the recipient,
+  max_jump unlimited for same-identity sessions. Pre-Kyber (v3) sessions get an empty state.
+- **Wire and storage:** `SignalMessage.pq_ratchet` (5), covered by the existing MAC, and
+  `SessionStructure.pq_ratchet_state` (15).
+- **Keys:** each message's SPQR key is the HKDF salt for `WhisperMessageKeys`. Skipped message
+  keys are stored as seeds (`MessageKey.seed`, 5), because their SPQR key only arrives with
+  the late message. SPQR state is committed only after MAC check and decryption succeed.
+- **Old sessions:** a v4 session without SPQR state reports `has_usable_sender_chain == false`
+  (Swift `hasCurrentState`), so the app fetches a fresh bundle and builds an SPQR session.
+- **Toolchain:** Rust 1.88 (spqr's MSRV) instead of nightly-2024-01-08. `time` is bumped to
+  0.3.36 in CI because 0.3.34 doesn't compile on Rust 1.80 or newer. The 1 KB session-record
+  size test is raised to 8 KB, since SPQR state is a few KB; current libsignal dropped the check.
+
+Verification: workflow `libsignal-test` (Linux, ~5 min) runs 0.42's whole test suite with the
+patch, then `port/libsignal/interop`. That program links the patched 0.42 and current libsignal
+(pinned commit) into one binary. Each side starts a session to the other, for both a
+same-account device and a contact, and they exchange 120 rounds with bursts and out-of-order
+delivery. Current libsignal rejects any non-SPQR session, so passing proves SPQR is active.
