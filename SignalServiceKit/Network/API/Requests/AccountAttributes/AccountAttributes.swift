@@ -124,12 +124,18 @@ public struct AccountAttributes: Codable {
         public let hasSVRBackups: Bool
         public let pni = true
         public let paymentActivation = true
+        // PORT: the server lists "spqr" as required for new devices (DeviceCapability
+        // requireForNewDevices/preventDowngrade): PUT v1/devices/link and v1/devices/capabilities
+        // answer 409 without it. libsignal 0.42 has no SPQR, so peers' SPQR handshakes never
+        // complete with this device and its sessions stay on the classic ratchet.
+        public let spqr = true
 
         public enum CodingKeys: String, CodingKey {
             case transfer
             case hasSVRBackups = "storage"
             case pni
             case paymentActivation
+            case spqr
         }
 
         public init(hasSVRBackups: Bool) {

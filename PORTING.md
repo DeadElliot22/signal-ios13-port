@@ -263,3 +263,29 @@ server registers the device with only the APNs token. Consequence: no VoIP wake-
 launches over USB — `uiopen -b <id>` returns 0 and does nothing, including for Settings
 and Safari. Unlock first, or read `/var/mobile/Library/Logs/signalkeepalive.log`, which
 records each relaunch attempt and whether it failed while locked.
+
+### Post-mortem 6: "Failed to link your device — an unknown error occurred"
+
+The QR scan reached the iPhone, which then rejected the provisioning message:
+`invalidProvisionMessage("missing master key from provisioning message")`. Since late 2024
+upstream primaries no longer fill `ProvisionMessage.masterKey` (13) or the string `aci`/`pni`
+(8/10); those numbers are now `reserved`. They send:
+
+| field | type | meaning |
+|---|---|---|
+| 15 `accountEntropyPool` | string, 64 chars of `[0-9a-z]` | root secret; the master key is derived from it |
+| 17 `aciBinary` / 18 `pniBinary` | 16 bytes | the account's ACI / PNI UUIDs |
+| 14, 16, 19 | bytes | ephemeral backup key, media root key, auth credential salt (unused here) |
+
+`ProvisioningCipher.decrypt` now walks the proto's unknown fields (SwiftProtobuf keeps their
+raw encoding) and uses them when the legacy fields are absent. The master key is derived the
+way libsignal's `AccountEntropyPool::derive_svr_key` does it:
+HKDF-SHA256(ikm = the 64 ASCII bytes, no salt, info = `20240801_SIGNAL_SVR_MASTER_KEY`, 32 bytes).
+
+The next step would have failed too. Signal-Server's `DeviceCapability.SPARSE_POST_QUANTUM_RATCHET`
+(`"spqr"`) has `requireForNewDevices` and `preventDowngrade`, so `PUT v1/devices/link`
+(and `PUT v1/devices/capabilities`) answers 409 when it's missing. `AccountAttributes.Capabilities`
+now declares `spqr: true`. **Caveat:** libsignal 0.42 has no SPQR. In libsignal's design, peers
+start mixing SPQR keys only once both sides have exchanged SPQR chunks, and this device never
+sends any, so its sessions should stay on the classic (PQXDH + double ratchet) path. Whether real
+messages to and from this linked device decrypt has to be checked on the device.

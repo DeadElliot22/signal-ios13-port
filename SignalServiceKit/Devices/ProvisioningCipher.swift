@@ -6,6 +6,7 @@
 import CommonCrypto
 import Foundation
 import LibSignalClient
+import SwiftProtobuf
 
 public struct ProvisionMessage {
     public let aci: Aci?
@@ -124,7 +125,19 @@ public class ProvisioningCipher {
             throw ProvisioningError.invalidProvisionMessage("missing number from provisioning message")
         }
 
+        // PORT: primaries from late 2024 on no longer send masterKey (13) or the string aci/pni
+        // (8/10). They send accountEntropyPool (15, string) and aciBinary/pniBinary (17/18,
+        // 16-byte UUIDs). This 7.5 proto doesn't know those fields, so they arrive as unknown
+        // fields; read them from the raw wire bytes.
+        let newerFields = ProvisioningCipher.parseNewerProvisionFields(proto.unknownFields?.data ?? Data())
+
         let aci: Aci? = try {
+            if !proto.hasAci, let raw = newerFields.aciBinary {
+                guard raw.count == 16 else {
+                    throw ProvisioningError.invalidProvisionMessage("invalid aciBinary from provisioning message")
+                }
+                return Aci(fromUUID: ProvisioningCipher.uuid(raw))
+            }
             guard proto.hasAci, let aciString = proto.aci else { return nil }
             guard let aci = Aci.parseFrom(aciString: aciString) else {
                 throw ProvisioningError.invalidProvisionMessage("invalid ACI from provisioning message")
@@ -133,6 +146,12 @@ public class ProvisioningCipher {
         }()
 
         let pni: Pni? = try {
+            if !proto.hasPni, let raw = newerFields.pniBinary {
+                guard raw.count == 16 else {
+                    throw ProvisioningError.invalidProvisionMessage("invalid pniBinary from provisioning message")
+                }
+                return Pni(fromUUID: ProvisioningCipher.uuid(raw))
+            }
             guard proto.hasPni, let pniString = proto.pni else { return nil }
             guard let pni = Pni.parseFrom(ambiguousString: pniString) else {
                 throw ProvisioningError.invalidProvisionMessage("invalid PNI from provisioning message")
@@ -140,7 +159,23 @@ public class ProvisioningCipher {
             return pni
         }()
 
-        guard let masterKey = proto.masterKey else {
+        let masterKey: Data
+        if let legacyMasterKey = proto.masterKey {
+            masterKey = legacyMasterKey
+        } else if let aep = newerFields.accountEntropyPool {
+            // Same derivation as libsignal AccountEntropyPool::derive_svr_key: HKDF-SHA256 over
+            // the 64 ASCII characters, no salt, fixed info, 32 bytes. Clients call it the master key.
+            let aepBytes = Array(aep.utf8)
+            guard aepBytes.count == 64 else {
+                throw ProvisioningError.invalidProvisionMessage("invalid accountEntropyPool length \(aepBytes.count)")
+            }
+            masterKey = Data(try hkdf(
+                outputLength: 32,
+                inputKeyMaterial: aepBytes,
+                salt: [],
+                info: Array("20240801_SIGNAL_SVR_MASTER_KEY".utf8)
+            ))
+        } else {
             throw ProvisioningError.invalidProvisionMessage("missing master key from provisioning message")
         }
 
@@ -157,5 +192,66 @@ public class ProvisioningCipher {
             provisioningCode: provisioningCode,
             provisioningVersion: provisioningVersion
         )
+    }
+
+    // MARK: - PORT: fields this 7.5 proto predates
+
+    struct NewerProvisionFields {
+        var accountEntropyPool: String?
+        var aciBinary: Data?
+        var pniBinary: Data?
+    }
+
+    static func uuid(_ raw: Data) -> UUID {
+        let b = [UInt8](raw)
+        return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+                           b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
+    }
+
+    /// Walks protobuf wire data (SwiftProtobuf keeps unknown fields as their raw encoding) and
+    /// picks out fields 15, 17 and 18. Anything malformed just ends the walk.
+    static func parseNewerProvisionFields(_ data: Data) -> NewerProvisionFields {
+        var result = NewerProvisionFields()
+        let bytes = [UInt8](data)
+        var i = 0
+
+        func varint() -> UInt64? {
+            var value: UInt64 = 0
+            var shift: UInt64 = 0
+            while i < bytes.count, shift < 64 {
+                let byte = bytes[i]
+                i += 1
+                value |= UInt64(byte & 0x7F) << shift
+                if byte & 0x80 == 0 { return value }
+                shift += 7
+            }
+            return nil
+        }
+
+        while i < bytes.count {
+            guard let key = varint() else { break }
+            let field = key >> 3
+            switch key & 7 {
+            case 0:
+                guard varint() != nil else { return result }
+            case 1:
+                i += 8
+            case 5:
+                i += 4
+            case 2:
+                guard let length = varint(), length <= UInt64(bytes.count - i) else { return result }
+                let value = Data(bytes[i..<(i + Int(length))])
+                i += Int(length)
+                switch field {
+                case 15: result.accountEntropyPool = String(data: value, encoding: .utf8)
+                case 17: result.aciBinary = value
+                case 18: result.pniBinary = value
+                default: break
+                }
+            default:
+                return result
+            }
+        }
+        return result
     }
 }
