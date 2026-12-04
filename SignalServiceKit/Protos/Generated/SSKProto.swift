@@ -3844,14 +3844,15 @@ public class SSKProtoDataMessageQuote: NSObject, Codable, NSSecureCoding {
 
     @objc
     public var authorAci: String? {
-        guard hasAuthorAci else {
-            return nil
+        if proto.hasAuthorAci {
+            return proto.authorAci
         }
-        return proto.authorAci
+        // PORT: current clients send this as binary field 8 instead.
+        return PortCompat.binaryField(8, of: proto, as: .serviceId)
     }
     @objc
     public var hasAuthorAci: Bool {
-        return proto.hasAuthorAci
+        return proto.hasAuthorAci || PortCompat.binaryField(8, of: proto, as: .serviceId) != nil
     }
 
     @objc
@@ -5946,14 +5947,15 @@ public class SSKProtoDataMessageReaction: NSObject, Codable, NSSecureCoding {
 
     @objc
     public var targetAuthorAci: String? {
-        guard hasTargetAuthorAci else {
-            return nil
+        if proto.hasTargetAuthorAci {
+            return proto.targetAuthorAci
         }
-        return proto.targetAuthorAci
+        // PORT: current clients send this as binary field 6 instead.
+        return PortCompat.binaryField(6, of: proto, as: .serviceId)
     }
     @objc
     public var hasTargetAuthorAci: Bool {
-        return proto.hasTargetAuthorAci
+        return proto.hasTargetAuthorAci || PortCompat.binaryField(6, of: proto, as: .serviceId) != nil
     }
 
     public var hasUnknownFields: Bool {
@@ -7449,14 +7451,15 @@ public class SSKProtoDataMessageStoryContext: NSObject, Codable, NSSecureCoding 
 
     @objc
     public var authorAci: String? {
-        guard hasAuthorAci else {
-            return nil
+        if proto.hasAuthorAci {
+            return proto.authorAci
         }
-        return proto.authorAci
+        // PORT: current clients send this as binary field 3 instead.
+        return PortCompat.binaryField(3, of: proto, as: .serviceId)
     }
     @objc
     public var hasAuthorAci: Bool {
-        return proto.hasAuthorAci
+        return proto.hasAuthorAci || PortCompat.binaryField(3, of: proto, as: .serviceId) != nil
     }
 
     @objc
@@ -8785,14 +8788,15 @@ public class SSKProtoVerified: NSObject, Codable, NSSecureCoding {
 
     @objc
     public var destinationAci: String? {
-        guard hasDestinationAci else {
-            return nil
+        if proto.hasDestinationAci {
+            return proto.destinationAci
         }
-        return proto.destinationAci
+        // PORT: current clients send this as binary field 6 instead.
+        return PortCompat.binaryField(6, of: proto, as: .serviceId)
     }
     @objc
     public var hasDestinationAci: Bool {
-        return proto.hasDestinationAci
+        return proto.hasDestinationAci || PortCompat.binaryField(6, of: proto, as: .serviceId) != nil
     }
 
     @objc
@@ -9019,14 +9023,15 @@ public class SSKProtoSyncMessageSentUnidentifiedDeliveryStatus: NSObject, Codabl
 
     @objc
     public var destinationServiceID: String? {
-        guard hasDestinationServiceID else {
-            return nil
+        if proto.hasDestinationServiceID {
+            return proto.destinationServiceID
         }
-        return proto.destinationServiceID
+        // PORT: current clients send this as binary field 6 instead.
+        return PortCompat.binaryField(6, of: proto, as: .serviceId)
     }
     @objc
     public var hasDestinationServiceID: Bool {
-        return proto.hasDestinationServiceID
+        return proto.hasDestinationServiceID || PortCompat.binaryField(6, of: proto, as: .serviceId) != nil
     }
 
     @objc
@@ -9190,14 +9195,15 @@ public class SSKProtoSyncMessageSentStoryMessageRecipient: NSObject, Codable, NS
 
     @objc
     public var destinationServiceID: String? {
-        guard hasDestinationServiceID else {
-            return nil
+        if proto.hasDestinationServiceID {
+            return proto.destinationServiceID
         }
-        return proto.destinationServiceID
+        // PORT: current clients send this as binary field 5 instead.
+        return PortCompat.binaryField(5, of: proto, as: .serviceId)
     }
     @objc
     public var hasDestinationServiceID: Bool {
-        return proto.hasDestinationServiceID
+        return proto.hasDestinationServiceID || PortCompat.binaryField(5, of: proto, as: .serviceId) != nil
     }
 
     @objc
@@ -9404,14 +9410,15 @@ public class SSKProtoSyncMessageSent: NSObject, Codable, NSSecureCoding {
 
     @objc
     public var destinationServiceID: String? {
-        guard hasDestinationServiceID else {
-            return nil
+        if proto.hasDestinationServiceID {
+            return proto.destinationServiceID
         }
-        return proto.destinationServiceID
+        // PORT: current clients send this as binary field 12 instead.
+        return PortCompat.binaryField(12, of: proto, as: .serviceId)
     }
     @objc
     public var hasDestinationServiceID: Bool {
-        return proto.hasDestinationServiceID
+        return proto.hasDestinationServiceID || PortCompat.binaryField(12, of: proto, as: .serviceId) != nil
     }
 
     @objc
@@ -10271,14 +10278,15 @@ public class SSKProtoSyncMessageRead: NSObject, Codable, NSSecureCoding {
 
     @objc
     public var senderAci: String? {
-        guard hasSenderAci else {
-            return nil
+        if proto.hasSenderAci {
+            return proto.senderAci
         }
-        return proto.senderAci
+        // PORT: current clients send this as binary field 4 instead.
+        return PortCompat.binaryField(4, of: proto, as: .serviceId)
     }
     @objc
     public var hasSenderAci: Bool {
-        return proto.hasSenderAci
+        return proto.hasSenderAci || PortCompat.binaryField(4, of: proto, as: .serviceId) != nil
     }
 
     public var hasUnknownFields: Bool {
@@ -10448,14 +10456,15 @@ public class SSKProtoSyncMessageViewed: NSObject, Codable, NSSecureCoding {
 
     @objc
     public var senderAci: String? {
-        guard hasSenderAci else {
-            return nil
+        if proto.hasSenderAci {
+            return proto.senderAci
         }
-        return proto.senderAci
+        // PORT: current clients send this as binary field 4 instead.
+        return PortCompat.binaryField(4, of: proto, as: .serviceId)
     }
     @objc
     public var hasSenderAci: Bool {
-        return proto.hasSenderAci
+        return proto.hasSenderAci || PortCompat.binaryField(4, of: proto, as: .serviceId) != nil
     }
 
     public var hasUnknownFields: Bool {
@@ -11068,14 +11077,15 @@ public class SSKProtoSyncMessageViewOnceOpen: NSObject, Codable, NSSecureCoding 
 
     @objc
     public var senderAci: String? {
-        guard hasSenderAci else {
-            return nil
+        if proto.hasSenderAci {
+            return proto.senderAci
         }
-        return proto.senderAci
+        // PORT: current clients send this as binary field 4 instead.
+        return PortCompat.binaryField(4, of: proto, as: .serviceId)
     }
     @objc
     public var hasSenderAci: Bool {
-        return proto.hasSenderAci
+        return proto.hasSenderAci || PortCompat.binaryField(4, of: proto, as: .serviceId) != nil
     }
 
     public var hasUnknownFields: Bool {
@@ -11643,14 +11653,15 @@ public class SSKProtoSyncMessageMessageRequestResponse: NSObject, Codable, NSSec
 
     @objc
     public var threadAci: String? {
-        guard hasThreadAci else {
-            return nil
+        if proto.hasThreadAci {
+            return proto.threadAci
         }
-        return proto.threadAci
+        // PORT: current clients send this as binary field 5 instead.
+        return PortCompat.binaryField(5, of: proto, as: .serviceId)
     }
     @objc
     public var hasThreadAci: Bool {
-        return proto.hasThreadAci
+        return proto.hasThreadAci || PortCompat.binaryField(5, of: proto, as: .serviceId) != nil
     }
 
     @objc
@@ -14620,14 +14631,15 @@ public class SSKProtoContactDetails: NSObject, Codable, NSSecureCoding {
 
     @objc
     public var aci: String? {
-        guard hasAci else {
-            return nil
+        if proto.hasAci {
+            return proto.aci
         }
-        return proto.aci
+        // PORT: current clients send this as binary field 13 instead.
+        return PortCompat.binaryField(13, of: proto, as: .serviceId)
     }
     @objc
     public var hasAci: Bool {
-        return proto.hasAci
+        return proto.hasAci || PortCompat.binaryField(13, of: proto, as: .serviceId) != nil
     }
 
     @objc
@@ -16059,14 +16071,15 @@ public class SSKProtoBodyRange: NSObject, Codable, NSSecureCoding {
 
     @objc
     public var mentionAci: String? {
-        guard hasMentionAci else {
-            return nil
+        if proto.hasMentionAci {
+            return proto.mentionAci
         }
-        return proto.mentionAci
+        // PORT: current clients send this as binary field 5 instead.
+        return PortCompat.binaryField(5, of: proto, as: .serviceId)
     }
     @objc
     public var hasMentionAci: Bool {
-        return proto.hasMentionAci
+        return proto.hasMentionAci || PortCompat.binaryField(5, of: proto, as: .serviceId) != nil
     }
 
     public var style: SSKProtoBodyRangeStyle? {

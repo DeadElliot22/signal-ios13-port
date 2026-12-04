@@ -281,9 +281,20 @@ public enum PortCompat {
         of envelope: SignalServiceProtos_Envelope,
         as kind: EnvelopeBinaryKind
     ) -> String? {
+        return binaryField(number, of: envelope, as: kind)
+    }
+
+    /// The same for any message: current clients also moved the string ACI / service-id fields
+    /// of SyncMessage.Sent, Read, Viewed, Quote, Reaction, BodyRange and others to binary
+    /// `*Binary` fields that 7.5 doesn't declare.
+    static func binaryField<M: SwiftProtobuf.Message>(
+        _ number: UInt64,
+        of message: M,
+        as kind: EnvelopeBinaryKind
+    ) -> String? {
         guard
-            !envelope.unknownFields.data.isEmpty,
-            let raw = lengthDelimitedFields(envelope.unknownFields.data)[number],
+            !message.unknownFields.data.isEmpty,
+            let raw = lengthDelimitedFields(message.unknownFields.data)[number],
             !raw.isEmpty
         else {
             return nil

@@ -72,7 +72,8 @@ open class OWSDevicesService: NSObject {
                     case encryptedName = "name"
                 }
 
-                let createdAtMs: UInt64
+                // PORT: current server dropped `created` (it sends an encrypted createdAtCiphertext).
+                let createdAtMs: UInt64?
                 let lastSeenAtMs: UInt64
                 let id: Int
                 let encryptedName: String?
@@ -98,7 +99,7 @@ open class OWSDevicesService: NSObject {
             return OWSDevice(
                 deviceId: device.id,
                 encryptedName: device.encryptedName,
-                createdAt: Date(millisecondsSince1970: device.createdAtMs),
+                createdAt: Date(millisecondsSince1970: device.createdAtMs ?? device.lastSeenAtMs),
                 lastSeenAt: Date(millisecondsSince1970: device.lastSeenAtMs)
             )
         }

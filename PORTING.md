@@ -463,3 +463,41 @@ Persisted envelope bytes keep `unknownFields`, so retried envelopes parse the sa
 entry as `.value`. `RemoteConfigManager` turns a known is-enabled flag's `"true"`/`"false"` into a
 Bool. `ios.clientExpiration` is skipped on purpose: it is the server's minimum version for
 current iOS releases and would expire this 7.5-based port.
+
+Verified on build 79: identified envelopes now process (no more "Invalid source." after the
+update), and read-receipt, call-log and typing syncs from the Android arrive.
+
+### Post-mortem 12: messages sent from the Android never appear on the iPhone (Dec 4)
+
+Symptom: a message typed on the primary Android (to a contact, or Note to Self) didn't show
+up on the iPhone. Replies from the contact did. The log showed every `sync [sentTranscript]`
+failing with "Neither a group ID nor recipient address found!" / "Couldn't parse transcript."
+
+Cause: the same move as the Envelope (post-mortem 11), inside the content. Current clients
+put the recipient of `SyncMessage.Sent` in `destinationServiceIdBinary` (12) instead of the
+string `destinationServiceId` (7). Current `SignalService.proto` has a binary twin for most
+string ACI/service-id fields.
+
+Fix: the generated accessors and `has*` checks fall back to the binary field, through
+`PortCompat.binaryField(_:of:as:)`, the generic form of `envelopeBinaryField`:
+
+| Message | string field | binary field |
+|---|---|---|
+| `SyncMessage.Sent` | destinationServiceId (7) | 12 |
+| `Sent.UnidentifiedDeliveryStatus` | destinationServiceId (3) | 6 |
+| `Sent.StoryMessageRecipient` | destinationServiceId (1) | 5 |
+| `SyncMessage.Read` / `Viewed` / `ViewOnceOpen` | senderAci (3) | 4 |
+| `SyncMessage.MessageRequestResponse` | threadAci (2) | 5 |
+| `DataMessage.Quote` | authorAci (5) | 8 |
+| `DataMessage.Reaction` | targetAuthorAci (4) | 6 |
+| `DataMessage.StoryContext` | authorAci (1) | 3 |
+| `Verified` | destinationAci (5) | 6 |
+| `ContactDetails` | aci (9) | 13 |
+| `BodyRange` | mentionAci (3) | 5 |
+
+Not covered: the repeated `Blocked.acisBinary` (the block list also arrives through Storage
+Service) and the newer sync types 7.5 doesn't know about (DeleteForMe and others).
+
+Also: `GET /v1/devices` no longer sends `created` (it sends an encrypted `createdAtCiphertext`),
+so decoding the device list failed on every refresh ("Unable to parse devices response.").
+`created` is now optional and falls back to `lastSeen`.
