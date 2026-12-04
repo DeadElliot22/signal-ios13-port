@@ -212,7 +212,14 @@ extension OWSSyncManager: SyncManagerProtocol, SyncManagerProtocolSwift {
             return owsFailDebug("Key sync messages should only be processed on linked devices")
         }
 
-        if let masterKey = syncMessage.master {
+        // PORT: current primaries no longer send `master` (2) or `storageService` (1); they send
+        // accountEntropyPool (3, string), which this proto predates. Derive the master key from it.
+        let aepMasterKey: Data? = PortCompat
+            .lengthDelimitedFields(syncMessage.unknownFields?.data ?? Data())[3]
+            .flatMap { String(data: $0, encoding: .utf8) }
+            .flatMap { PortCompat.masterKey(fromAccountEntropyPool: $0) }
+
+        if let masterKey = syncMessage.master ?? aepMasterKey {
             DependenciesBridge.shared.svr.storeSyncedMasterKey(
                 data: masterKey,
                 authedDevice: .implicit,

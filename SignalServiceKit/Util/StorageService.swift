@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import LibSignalClient
 import SignalCoreKit
 
 @objc
@@ -267,6 +268,7 @@ public struct StorageService: Dependencies {
                 case .success(let manifestData):
                     do {
                         let proto = try StorageServiceProtoManifestRecord(serializedData: manifestData)
+                        PortRecordIkm.remember(from: proto)
                         return .latestManifest(proto)
                     } catch {
                         Logger.error("Failed to deserialize manifest proto after successful decryption.")
@@ -299,6 +301,17 @@ public struct StorageService: Dependencies {
         chatServiceAuth: ChatServiceAuth
     ) -> Promise<StorageServiceProtoManifestRecord?> {
         Logger.info("newItems: \(newItems.count), deletedIdentifiers: \(deletedIdentifiers.count), deleteAllExistingRecords: \(deleteAllExistingRecords)")
+
+        // PORT: never write Storage Service from this build. The account's records are kept by a
+        // current primary and carry fields 7.5 doesn't know; a manifest/records written from here
+        // would drop them (or re-key everything without the manifest's recordIkm), damaging the
+        // contacts, groups and settings every other device syncs from. This device only reads.
+        let isPrimary = DependenciesBridge.shared.tsAccountManager
+            .registrationStateWithMaybeSneakyTransaction.isRegisteredPrimaryDevice
+        guard isPrimary else {
+            Logger.warn("PORT: refusing Storage Service write from a linked device")
+            return Promise(error: StorageError.assertion)
+        }
 
         return DispatchQueue.global().async(.promise) {
             var builder = StorageServiceProtoWriteOperation.builder()
@@ -381,6 +394,7 @@ public struct StorageService: Dependencies {
                 case .success(let manifestData):
                     do {
                         let proto = try StorageServiceProtoManifestRecord(serializedData: manifestData)
+                        PortRecordIkm.remember(from: proto)
                         return proto
                     } catch {
                         Logger.error("Failed to deserialize manifest proto after successful decryption.")
@@ -419,10 +433,16 @@ public struct StorageService: Dependencies {
 
         guard !keys.isEmpty else { return Promise.value([]) }
 
-        return DispatchQueue.global().async(.promise) {
+        // PORT: items are keyed from the manifest's recordIkm when it has one, so make sure this
+        // launch has seen the current manifest before decrypting any item.
+        let manifestSeen: Promise<Void> = PortRecordIkm.hasSeenManifest
+            ? Promise.value(())
+            : fetchLatestManifest(chatServiceAuth: chatServiceAuth).asVoid().recover(on: SyncScheduler()) { _ -> Promise<Void> in Promise.value(()) }
+
+        return manifestSeen.then(on: DispatchQueue.global()) { _ -> Promise<Data> in
             var builder = StorageServiceProtoReadOperation.builder()
             builder.setReadKey(keys.map { $0.data })
-            return try builder.buildSerializedData()
+            return Promise.value(try builder.buildSerializedData())
         }.then(on: DispatchQueue.global()) { data in
             storageRequest(
                 withMethod: .put,
@@ -446,13 +466,27 @@ public struct StorageService: Dependencies {
                     owsFailDebug("missing identifier for fetched item")
                     throw StorageError.assertion
                 }
-                let itemDecryptionResult = self.databaseStorage.read(block: { tx in
-                    return DependenciesBridge.shared.svr.decrypt(
-                        keyType: .storageServiceRecord(identifier: itemIdentifier),
-                        encryptedData: encryptedItemData,
-                        transaction: tx.asV2Read
-                    )
-                })
+                let itemDecryptionResult: SVR.ApplyDerivedKeyResult
+                if
+                    let recordIkm = PortRecordIkm.current,
+                    let itemKey = PortCompat.storageItemKey(recordIkm: recordIkm, identifier: itemIdentifier.data)
+                {
+                    do {
+                        itemDecryptionResult = .success(
+                            try Aes256GcmEncryptedData(concatenated: encryptedItemData).decrypt(key: itemKey)
+                        )
+                    } catch {
+                        itemDecryptionResult = .cryptographyError(error)
+                    }
+                } else {
+                    itemDecryptionResult = self.databaseStorage.read(block: { tx in
+                        return DependenciesBridge.shared.svr.decrypt(
+                            keyType: .storageServiceRecord(identifier: itemIdentifier),
+                            encryptedData: encryptedItemData,
+                            transaction: tx.asV2Read
+                        )
+                    })
+                }
                 switch itemDecryptionResult {
                 case .success(let itemData):
                     do {
@@ -574,5 +608,33 @@ extension StorageServiceProtoManifestRecordKeyType: CustomStringConvertible {
         case .UNRECOGNIZED:
             return ".UNRECOGNIZED"
         }
+    }
+}
+
+// MARK: - PORT: manifest recordIkm
+
+/// ManifestRecord.recordIkm (field 4) postdates 7.5. When a manifest carries one, every item is
+/// encrypted with a key derived from it rather than from the master key. 7.5 doesn't know the
+/// field, so it sits in the decoded manifest's unknown fields; remember the latest one seen.
+enum PortRecordIkm {
+    private static let lock = NSLock()
+    private static var seen = false
+    private static var value: Data?
+
+    static func remember(from manifest: StorageServiceProtoManifestRecord) {
+        let ikm = PortCompat.lengthDelimitedFields(manifest.unknownFields?.data ?? Data())[4]
+        lock.lock(); defer { lock.unlock() }
+        seen = true
+        value = (ikm?.isEmpty == false) ? ikm : nil
+    }
+
+    static var hasSeenManifest: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return seen
+    }
+
+    static var current: Data? {
+        lock.lock(); defer { lock.unlock() }
+        return value
     }
 }

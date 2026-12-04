@@ -149,7 +149,9 @@ public struct MrEnclave: Equatable {
 private class TSConstantsProduction: TSConstantsProtocol {
 
     public let mainServiceIdentifiedURL = "https://chat.signal.org"
-    public let mainServiceUnidentifiedURL = "https://ud-chat.signal.org"
+    // PORT: ud-chat.signal.org no longer resolves; the unauthenticated (sealed sender) socket is
+    // served from the main host's /v1/websocket/ like the authenticated one.
+    public let mainServiceUnidentifiedURL = "https://chat.signal.org"
     public let textSecureCDN0ServerURL = "https://cdn.signal.org"
     public let textSecureCDN2ServerURL = "https://cdn2.signal.org"
     public let textSecureCDN3ServerURL = "https://cdn3.signal.org"
@@ -174,7 +176,10 @@ private class TSConstantsProduction: TSConstantsProtocol {
     public let contactDiscoveryV2CensorshipPrefix = "cdsi"
     public let svr2CensorshipPrefix = "svr2"
 
-    public let contactDiscoveryV2MrEnclave = MrEnclave("0f6fd79cdfdaa5b2e6337f534d3baf999318b0c462a7ac1f41297a3e4b424a57")
+    // PORT: the 0f6fd79c... CDSI enclave was retired (cdsi.signal.org answers 404). Current one,
+    // from libsignal rust/attest/src/constants.rs ENCLAVE_ID_CDSI_PROD. libsignal 0.42 only
+    // accepts its TCB advisories once port/patch_libsignal_cdsi.py has run on LibSignalClient.
+    public let contactDiscoveryV2MrEnclave = MrEnclave("15637fa1e54fe655176d3df1a9f94b87c01ed377acaa570682dc5d72c95ef07b")
 
     public let svr2Enclave = MrEnclave("a6622ad4656e1abcd0bc0ff17c229477747d2ded0495c4ebee7ed35c1789fa97")
 

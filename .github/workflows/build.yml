@@ -233,6 +233,10 @@ jobs:
             "$APP/PlugIns/SignalNSE.appex/SignalNSE" \
             "$APP/PlugIns/SignalShareExtension.appex/SignalShareExtension"
 
+          # libsignal 0.42 only knows the retired CDSI enclave; point it at the current one
+          # (contact lookup). See port/patch_libsignal_cdsi.py and PORTING.md post-mortem 7.
+          python3 port/patch_libsignal_cdsi.py "$APP/Frameworks/LibSignalClient.framework/LibSignalClient"
+
           # ad-hoc sign innermost first: frameworks AND loose dylibs, then extensions, then the app.
           # *.dylib matters: libswift_Concurrency.dylib must be re-signed ad hoc as well.
           find "$APP/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -print0 2>/dev/null |
@@ -320,6 +324,8 @@ jobs:
           exes = [app + "/Signal"] + [app + "/PlugIns/%s/%s" % (e, e[:-6]) for e in os.listdir(app + "/PlugIns") if e.endswith(".appex")]
           if subprocess.run(["python3", "port/strong_link_concurrency.py", "--check"] + exes).returncode:
               fail.append("libswift_Concurrency still weak-linked")
+          if subprocess.run(["python3", "port/patch_libsignal_cdsi.py", app + "/Frameworks/LibSignalClient.framework/LibSignalClient", "--check"]).returncode:
+              fail.append("libsignal still on the retired CDSI enclave")
           print("FAILURES:", fail or "none")
           sys.exit(1 if fail else 0)
           PY

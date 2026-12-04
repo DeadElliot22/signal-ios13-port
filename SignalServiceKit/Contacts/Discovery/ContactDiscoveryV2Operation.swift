@@ -91,34 +91,104 @@ final class ContactDiscoveryV2Operation {
     }
 
     func perform(on queue: DispatchQueue) -> Promise<[DiscoveryResult]> {
-        firstly(on: queue) {
-            return self.connectionFactory.connectAndPerformHandshake(
-                configurator: ContactDiscoveryV2WebsocketConfigurator(),
-                on: queue
-            )
-        }.then(on: queue) { connection -> Promise<[DiscoveryResult]> in
-            let initialRequest = self.buildRequest()
-            return firstly { () -> Promise<CDSI_ClientResponse> in
-                connection.sendRequestAndReadResponse(initialRequest.request)
-            }.map(on: queue) { tokenResponse in
-                // We need to persist the token & new e164s before dealing with the result.
-                // If we don't, a interrupted request could lead to a corrupted token.
-                try self.handle(tokenResponse: tokenResponse, initialRequest: initialRequest)
-            }.then(on: queue) {
-                connection.sendRequestAndReadAllResponses(self.buildTokenAck())
-            }.map(on: queue) { responses in
-                try self.handle(responses: responses)
-            }.recover(on: queue) { error -> Promise<[DiscoveryResult]> in
-                // We disconnect if there's an error. This might be a connection error, but
-                // it also might be a locally-thrown error, and in that case, we need to
-                // disconnect from the server. (The server disconnects in the happy path.)
-                connection.disconnect(code: nil)
-                throw error
-            }
+        // PORT: use libsignal's own CDSI client (its Rust websocket/TLS stack) instead of
+        // URLSessionWebSocketTask. On iOS 13 every lookup that got past attestation left all of
+        // the app's URLSession traffic (REST and the chat socket) timing out until relaunch, with
+        // no thread blocked in-process (thread dump in PORTING.md post-mortem 7).
+        return RemoteAttestation.authForCDSI().then(on: queue) { auth -> Promise<[DiscoveryResult]> in
+            Promise.wrapAsync { try await self.performWithLibsignal(auth: auth) }
         }.recover(on: queue) { error -> Promise<[DiscoveryResult]> in
-            let resolvedError = self.handle(error: error)
+            let resolvedError = self.handleLibsignal(error: error)
             Logger.warn("CDSv2: Failed with error: \(resolvedError)")
             throw resolvedError
+        }
+    }
+
+    private static let libsignalNet = LibSignalClient.Net(env: .production)
+
+    private func performWithLibsignal(auth: RemoteAttestation.Auth) async throws -> [DiscoveryResult] {
+        let prior = persistentState?.load()
+        let newE164s: Set<E164>
+        if let prior {
+            newE164s = e164sToLookup.filter { !prior.e164s.values.contains($0) }
+        } else {
+            newE164s = e164sToLookup
+        }
+        let acisAndAccessKeys = udManager.fetchAllAciUakPairsWithSneakyTransaction().map { aci, uak in
+            AciAndAccessKey(aci: aci, accessKey: uak.keyData)
+        }
+        let request = try CdsiLookupRequest(
+            e164s: newE164s.map { $0.stringValue },
+            prevE164s: prior?.e164s.values.map { $0.stringValue } ?? [],
+            acisAndAccessKeys: acisAndAccessKeys,
+            token: prior?.token,
+            returnAcisWithoutUaks: false
+        )
+        let lookup = try await Self.libsignalNet.cdsiLookup(
+            auth: LibSignalClient.Auth(username: auth.username, password: auth.password),
+            request: request,
+            timeout: 30
+        )
+        // Persist the token & new e164s before dealing with the result, as upstream does: an
+        // interrupted request could otherwise leave a token that doesn't match the e164s.
+        let token = lookup.token
+        guard !token.isEmpty else {
+            throw ContactDiscoveryError(
+                kind: .genericServerError,
+                debugDescription: "token response missing token",
+                retryable: false,
+                retryAfterDate: nil
+            )
+        }
+        try persistentState?.save(newToken: token, clearE164s: prior == nil, newE164s: newE164s)
+
+        let response = try await lookup.complete()
+        Logger.info("CDSv2: Consumed \(response.debugPermitsUsed) tokens (libsignal)")
+        return response.entries.compactMap { entry -> DiscoveryResult? in
+            guard let pni = entry.pni, let e164 = E164("+\(entry.e164)") else { return nil }
+            return DiscoveryResult(e164: e164, pni: pni, aci: entry.aci)
+        }
+    }
+
+    private func handleLibsignal(error: Error) -> Error {
+        guard let signalError = error as? SignalError else {
+            return handle(error: error)
+        }
+        switch signalError {
+        case .rateLimitedError(retryAfter: let retryAfter, message: _):
+            Logger.warn("CDSv2: Rate limited for \(retryAfter)s")
+            return ContactDiscoveryError(
+                kind: .rateLimit,
+                debugDescription: "rate limit",
+                retryable: true,
+                retryAfterDate: Date(timeIntervalSinceNow: retryAfter)
+            )
+        case .networkError(let message):
+            return ContactDiscoveryError(
+                kind: .genericServerError,
+                debugDescription: "network error: \(message)",
+                retryable: true,
+                retryAfterDate: nil
+            )
+        case .networkProtocolError(let message):
+            // libsignal reports the server's "invalid token" close (4101) here; dropping the
+            // token makes the next lookup start fresh, as the URLSession path did.
+            if message.lowercased().contains("token") {
+                persistentState?.reset()
+            }
+            return ContactDiscoveryError(
+                kind: .genericServerError,
+                debugDescription: "protocol error: \(message)",
+                retryable: false,
+                retryAfterDate: nil
+            )
+        default:
+            return ContactDiscoveryError(
+                kind: .generic,
+                debugDescription: "\(signalError)",
+                retryable: false,
+                retryAfterDate: nil
+            )
         }
     }
 

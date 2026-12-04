@@ -163,18 +163,10 @@ public class ProvisioningCipher {
         if let legacyMasterKey = proto.masterKey {
             masterKey = legacyMasterKey
         } else if let aep = newerFields.accountEntropyPool {
-            // Same derivation as libsignal AccountEntropyPool::derive_svr_key: HKDF-SHA256 over
-            // the 64 ASCII characters, no salt, fixed info, 32 bytes. Clients call it the master key.
-            let aepBytes = Array(aep.utf8)
-            guard aepBytes.count == 64 else {
-                throw ProvisioningError.invalidProvisionMessage("invalid accountEntropyPool length \(aepBytes.count)")
+            guard let derived = PortCompat.masterKey(fromAccountEntropyPool: aep) else {
+                throw ProvisioningError.invalidProvisionMessage("invalid accountEntropyPool")
             }
-            masterKey = Data(try hkdf(
-                outputLength: 32,
-                inputKeyMaterial: aepBytes,
-                salt: [],
-                info: Array("20240801_SIGNAL_SVR_MASTER_KEY".utf8)
-            ))
+            masterKey = derived
         } else {
             throw ProvisioningError.invalidProvisionMessage("missing master key from provisioning message")
         }
@@ -208,10 +200,25 @@ public class ProvisioningCipher {
                            b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
     }
 
-    /// Walks protobuf wire data (SwiftProtobuf keeps unknown fields as their raw encoding) and
-    /// picks out fields 15, 17 and 18. Anything malformed just ends the walk.
     static func parseNewerProvisionFields(_ data: Data) -> NewerProvisionFields {
-        var result = NewerProvisionFields()
+        let fields = PortCompat.lengthDelimitedFields(data)
+        return NewerProvisionFields(
+            accountEntropyPool: fields[15].flatMap { String(data: $0, encoding: .utf8) },
+            aciBinary: fields[17],
+            pniBinary: fields[18]
+        )
+    }
+}
+
+/// PORT: helpers for reading what current Signal clients send to this 7.5 code base.
+public enum PortCompat {
+
+    /// Length-delimited fields (wire type 2) in raw protobuf bytes, by field number; the last
+    /// occurrence wins. SwiftProtobuf keeps fields a proto doesn't declare as their raw encoding
+    /// in `unknownFields`, which is where fields added after 7.5 end up. Malformed input just
+    /// ends the walk.
+    public static func lengthDelimitedFields(_ data: Data) -> [UInt64: Data] {
+        var result = [UInt64: Data]()
         let bytes = [UInt8](data)
         var i = 0
 
@@ -230,7 +237,6 @@ public class ProvisioningCipher {
 
         while i < bytes.count {
             guard let key = varint() else { break }
-            let field = key >> 3
             switch key & 7 {
             case 0:
                 guard varint() != nil else { return result }
@@ -240,18 +246,38 @@ public class ProvisioningCipher {
                 i += 4
             case 2:
                 guard let length = varint(), length <= UInt64(bytes.count - i) else { return result }
-                let value = Data(bytes[i..<(i + Int(length))])
+                result[key >> 3] = Data(bytes[i..<(i + Int(length))])
                 i += Int(length)
-                switch field {
-                case 15: result.accountEntropyPool = String(data: value, encoding: .utf8)
-                case 17: result.aciBinary = value
-                case 18: result.pniBinary = value
-                default: break
-                }
             default:
                 return result
             }
         }
         return result
+    }
+
+    /// The master key ("SVR key") for an account entropy pool, exactly as libsignal's
+    /// AccountEntropyPool::derive_svr_key: HKDF-SHA256 over the 64 ASCII characters, no salt,
+    /// info "20240801_SIGNAL_SVR_MASTER_KEY", 32 bytes. Nil if the pool isn't 64 characters.
+    public static func masterKey(fromAccountEntropyPool aep: String) -> Data? {
+        let aepBytes = Array(aep.utf8)
+        guard aepBytes.count == 64 else { return nil }
+        return try? Data(hkdf(
+            outputLength: 32,
+            inputKeyMaterial: aepBytes,
+            salt: [],
+            info: Array("20240801_SIGNAL_SVR_MASTER_KEY".utf8)
+        ))
+    }
+
+    /// Storage Service item key when the manifest carries a recordIkm (field 4 of
+    /// ManifestRecord, added after 7.5): HKDF-SHA256(recordIkm, no salt,
+    /// "20240801_SIGNAL_STORAGE_SERVICE_ITEM_" + raw item id, 32 bytes), as upstream does.
+    public static func storageItemKey(recordIkm: Data, identifier: Data) -> Data? {
+        return try? Data(hkdf(
+            outputLength: 32,
+            inputKeyMaterial: [UInt8](recordIkm),
+            salt: [],
+            info: Array("20240801_SIGNAL_STORAGE_SERVICE_ITEM_".utf8) + [UInt8](identifier)
+        ))
     }
 }

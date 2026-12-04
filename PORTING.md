@@ -289,3 +289,51 @@ now declares `spqr: true`. **Caveat:** libsignal 0.42 has no SPQR. In libsignal'
 start mixing SPQR keys only once both sides have exchanged SPQR chunks, and this device never
 sends any, so its sessions should stay on the classic (PQXDH + double ratchet) path. Whether real
 messages to and from this linked device decrypt has to be checked on the device.
+
+### Post-mortem 7: linked, but no contacts, no lookups, and a dead network
+
+With the device linked (build 72), the log showed five more places where 7.5 no longer matches
+the current service and primaries.
+
+1. **Storage Service records undecryptable.** Current manifests carry `recordIkm`
+   (`ManifestRecord` field 4). When it's present, every record is encrypted with
+   HKDF-SHA256(recordIkm, no salt, `"20240801_SIGNAL_STORAGE_SERVICE_ITEM_"` + raw item id, 32)
+   instead of a master-key derivation. 7.5 logged "Item decryption failed, clearing storage
+   service keys", **deleted its master key**, and asked the primary to resend it. Fix:
+   `PortRecordIkm` remembers field 4 from every decrypted manifest (unknown fields), and
+   `fetchItems` decrypts with the derived key. If this launch hasn't seen a manifest yet, it
+   fetches one first, so it never falls back to the wrong key and wipes the master key again.
+2. **Keys sync ignored.** The primary's reply to that request carries only
+   `SyncMessage.Keys.accountEntropyPool` (field 3); `master`/`storageService` (2/1) are now
+   reserved. `processIncomingKeysSyncMessage` now derives the master key from the pool.
+3. **Storage Service writes blocked on linked devices.** `StorageService.updateManifest`
+   refuses outright unless this is the primary. A 7.5 write would drop every field and record
+   type it doesn't know, and re-key records without `recordIkm`, damaging the contacts, groups
+   and settings all of the account's devices sync from. Checked in the log of the first linked
+   run: only `GET manifest` and `PUT v1/storage/read` were ever sent, no writes.
+4. **Sealed-sender socket host gone.** `ud-chat.signal.org` no longer resolves (-1003 every 5 s).
+   The server serves unauthenticated websockets on `chat.signal.org/v1/websocket/`, so
+   `mainServiceUnidentifiedURL` points there.
+5. **Contact discovery ("Server error" on New chat).**
+   - The CDSI enclave `0f6fd79c…` was retired (`wss://cdsi.signal.org/v1/<id>/discovery`
+     → 404). `TSConstants` now uses `15637fa1…` (libsignal `ENCLAVE_ID_CDSI_PROD`).
+   - libsignal 0.42 then rejected the attestation: "TCB contains unmitigated unaccepted advisory
+     ids: [INTEL-SA-00615]". Its acceptable-advisory map is keyed by enclave ID, and an unknown ID
+     gets an empty list. The map lives in `__DATA_CONST`, but the lookup is compiled to inline
+     movz/movk compares, so patching the table did nothing (verified on device).
+     `port/patch_libsignal_cdsi.py` rewrites those immediates plus every raw copy of the old ID
+     (the table key and libsignal-net's production CDSI config) to the current enclave. That
+     grants exactly what current libsignal grants it (00615, 00657). CI runs it before signing
+     and asserts it with `--check`. Verified on device: attestation passed.
+   - After attestation passed, every lookup (twice, on device) left the whole app's URLSession
+     traffic timing out (-1001; chat socket "Ping didn't get a response") until relaunch. The
+     phone itself could still reach chat/cdsi/storage over TCP, and a SIGABRT thread dump of the
+     stalled app showed no blocked thread: main, NSURLConnectionLoader and the workers were all
+     idle in mach_msg. So it's inside iOS 13's CFNetwork, which had the first
+     URLSessionWebSocketTask, not a Signal deadlock. `ContactDiscoveryV2Operation.perform` now
+     uses libsignal's own `Net.cdsiLookup` (Rust websocket + TLS), keeping the token/prevE164s
+     persistence and error mapping.
+
+Also seen and left alone: `GET /v1/config` is 404 (upstream moved to `/v2/config`); remote config
+stays at its defaults. `PUT v1/profile` is 422 from this client, so it can't overwrite the
+profile, which is the right outcome for a linked device.
