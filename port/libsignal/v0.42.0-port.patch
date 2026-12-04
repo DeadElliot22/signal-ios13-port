@@ -786,3 +786,17 @@ index 6b8d216..cdfa75b 100644
          } = &self.session;
          // ####### IMPORTANT #######
          // Don't forget to clean up new pending fields.
+diff --git a/rust/protocol/tests/session.rs b/rust/protocol/tests/session.rs
+index 67c56fd..acea857 100644
+--- a/rust/protocol/tests/session.rs
++++ b/rust/protocol/tests/session.rs
+@@ -134,7 +134,8 @@ fn test_basic_prekey() -> TestResult {
+                     .serialize()
+                     .expect("can serialize session record")
+                     .len();
+-                assert!(1024 > record_len, "Unexpectedly large session record ({record_len} bytes). Did you forget to clean things up?")
++                // PORT: SPQR state (ML-KEM keys mid-exchange) is a few KB; current libsignal dropped this check.
++                assert!(8192 > record_len, "Unexpectedly large session record ({record_len} bytes). Did you forget to clean things up?")
+             }
+ 
+ 
