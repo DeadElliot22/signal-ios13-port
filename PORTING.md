@@ -530,3 +530,12 @@ key. `patch_plist.py` now sets it on the app's Info.plist.
 
 `postinst` ended with `killall -9 SpringBoard`. That resprang the phone on every update, which
 locked it. Removed; `uicache -p` is enough for LaunchServices to see the new bundle.
+
+Verified on the device (hand-patched build 81): the permission prompt appears and the log says
+"User granted notification permission".
+
+Warning for hand edits on the device: after changing anything in the bundle, re-sign with
+`ldid -S<entitlements> -Iorg.whispersystems.signal Signal`. Without `-I`, ldid sets the signing
+identifier to the file name (`Signal`). iOS then treats it as another app: a different data
+container, CallKit failing every call with `com.apple.CallKit.error.requesttransaction` code 1
+(unentitled), and no VoIP push token.
