@@ -238,7 +238,7 @@ public struct AttachmentUpload {
         count: UInt = 0,
         logger: PrefixedLogger
     ) async throws -> Upload.Attempt {
-        let request = OWSRequestFactory.allocAttachmentRequestV4()
+        let request = OWSRequestFactory.allocAttachmentRequestV4(withUploadLength: UInt64(localMetadata.encryptedDataLength))
         let form: Upload.Form = try await fetchUploadForm(request: request)
         let endpoint: UploadEndpoint = try {
             switch form.cdnNumber {

@@ -46,7 +46,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (TSRequest *)turnServerInfoRequest;
 
-+ (TSRequest *)allocAttachmentRequestV4;
++ (TSRequest *)allocAttachmentRequestV4WithUploadLength:(UInt64)uploadLength;
 
 + (TSRequest *)profileAvatarUploadFormRequest;
 

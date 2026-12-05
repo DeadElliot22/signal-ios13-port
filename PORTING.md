@@ -501,3 +501,19 @@ Service) and the newer sync types 7.5 doesn't know about (DeleteForMe and others
 Also: `GET /v1/devices` no longer sends `created` (it sends an encrypted `createdAtCiphertext`),
 so decoding the device list failed on every refresh ("Unable to parse devices response.").
 `created` is now optional and falls back to `lastSeen`.
+
+Verified on build 80: messages sent from the Android, and Note to Self, appear on the iPhone.
+
+### Post-mortem 13: calls fail at once, and attachment/story uploads fail (Dec 5)
+
+Calls: every call (voice or video) failed before ringing with
+`HTTP 404 ... /v1/accounts/turn`. The TURN relay endpoint moved to `GET /v2/calling/relays`,
+which returns `{"relays": [{"username", "password", "urls", "urlsWithIps", "hostname", "ttl"}]}`.
+`turnServerInfoRequest` now uses it, and `getTurnServerInfo` reads the first relay (falling back
+to the top-level dictionary). Only the hostname `urls` are used; `urlsWithIps` (IP URLs with
+`hostname` for TLS) is ignored.
+
+Uploads: `GET /v4/attachments/form/upload` returned 400 for every attachment, including story
+images. The server now requires `?uploadLength=<encrypted size>` (the form is capped at that
+size). `allocAttachmentRequestV4` became `allocAttachmentRequestV4WithUploadLength:`, called with
+`localMetadata.encryptedDataLength`.

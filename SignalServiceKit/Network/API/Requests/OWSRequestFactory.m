@@ -95,12 +95,15 @@ NSString *const OWSRequestKey_AuthKey = @"AuthKey";
 
 + (TSRequest *)turnServerInfoRequest
 {
-    return [TSRequest requestWithUrl:[NSURL URLWithString:@"v1/accounts/turn"] method:@"GET" parameters:@{}];
+    // PORT: /v1/accounts/turn is gone (404); current server returns {"relays": [TurnToken]} here.
+    return [TSRequest requestWithUrl:[NSURL URLWithString:@"v2/calling/relays"] method:@"GET" parameters:@{}];
 }
 
-+ (TSRequest *)allocAttachmentRequestV4
++ (TSRequest *)allocAttachmentRequestV4WithUploadLength:(UInt64)uploadLength
 {
-    return [TSRequest requestWithUrl:[NSURL URLWithString:@"v4/attachments/form/upload"] method:@"GET" parameters:@{}];
+    // PORT: current server requires ?uploadLength= (the encrypted size), else 400.
+    NSString *path = [NSString stringWithFormat:@"v4/attachments/form/upload?uploadLength=%llu", uploadLength];
+    return [TSRequest requestWithUrl:[NSURL URLWithString:path] method:@"GET" parameters:@{}];
 }
 
 + (TSRequest *)availablePreKeysCountRequestForIdentity:(OWSIdentity)identity

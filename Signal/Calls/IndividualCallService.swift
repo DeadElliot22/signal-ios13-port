@@ -1212,7 +1212,9 @@ final class IndividualCallService {
         guard
             let json = response.responseBodyJson,
             let responseDictionary = json as? [String: AnyObject],
-            let turnServerInfo = TurnServerInfo(attributes: responseDictionary)
+            // PORT: /v2/calling/relays wraps the credentials in {"relays": [...]}.
+            let relay = (responseDictionary["relays"] as? [[String: AnyObject]])?.first ?? Optional(responseDictionary),
+            let turnServerInfo = TurnServerInfo(attributes: relay)
         else {
             throw OWSAssertionError("Missing or invalid JSON")
         }
