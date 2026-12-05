@@ -22,6 +22,7 @@ mkdir -p /var/mobile/Containers/Shared/AppGroup 2>/dev/null || true
 if [ -x /usr/bin/uicache ]; then uicache -p "$APP" >/dev/null 2>&1 || true; fi
 launchctl unload /Library/LaunchDaemons/com.justin.signalkeepalive.plist 2>/dev/null || true
 launchctl load /Library/LaunchDaemons/com.justin.signalkeepalive.plist 2>/dev/null || true
-killall -9 SpringBoard 2>/dev/null || true
+# PORT: no SpringBoard kill here: it locked the phone on every update. uicache -p is enough
+# for LaunchServices to pick up the new bundle.
 echo "Signal installed. Enable AppSync Unified + sign in, then open Signal once."
 exit 0

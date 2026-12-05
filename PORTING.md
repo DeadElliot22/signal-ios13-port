@@ -517,3 +517,16 @@ Uploads: `GET /v4/attachments/form/upload` returned 400 for every attachment, in
 images. The server now requires `?uploadLength=<encrypted size>` (the form is capped at that
 size). `allocAttachmentRequestV4` became `allocAttachmentRequestV4WithUploadLength:`, called with
 `localMetadata.encryptedDataLength`.
+
+### Post-mortem 14: no notification permission, and every update resprang the phone (Dec 5)
+
+Signal showed its "turn on notifications" banner, but Settings > Signal had no Notifications
+switch. The log said "User denied notification permission" without a prompt ever appearing.
+`/var/mobile/Library/BulletinBoard/VersionedSectionInfo.plist` had no section for Signal.
+Sileo, also a system app in `/Applications`, does have one. The difference is
+`SBAppUsesLocalNotifications` in Sileo's Info.plist. `uicache -p` registers Signal as a system
+app, and SpringBoard only creates a notification section for a system app that declares this
+key. `patch_plist.py` now sets it on the app's Info.plist.
+
+`postinst` ended with `killall -9 SpringBoard`. That resprang the phone on every update, which
+locked it. Removed; `uicache -p` is enough for LaunchServices to see the new bundle.

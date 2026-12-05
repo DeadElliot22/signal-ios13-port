@@ -36,6 +36,10 @@ def patch(path, ext_ver=None):
     modes = set(p.get("UIBackgroundModes", []))
     p["UIBackgroundModes"] = sorted(modes | {"audio", "fetch", "remote-notification", "voip", "processing"})
     p["BGTaskSchedulerPermittedIdentifiers"] = ["MessageFetchBGRefreshTask"]
+    # PORT: uicache -p registers Signal as a system app. SpringBoard creates a notification
+    # section (the Settings > Signal > Notifications switch) for a system app only when its
+    # Info.plist has this key; without it requestAuthorization returns false with no prompt.
+    p["SBAppUsesLocalNotifications"] = True
     with open(path, "wb") as f:
         plistlib.dump(p, f)
     print("patched", path, "->", p["CFBundleShortVersionString"], p["CFBundleVersion"])
