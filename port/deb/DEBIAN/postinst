@@ -20,6 +20,18 @@ chmod 644 /Library/LaunchDaemons/com.justin.signalkeepalive.plist
 # app-group shared container (best effort; installd usually creates it on launch)
 mkdir -p /var/mobile/Containers/Shared/AppGroup 2>/dev/null || true
 if [ -x /usr/bin/uicache ]; then uicache -p "$APP" >/dev/null 2>&1 || true; fi
+# PORT: call waker (see port/callwaker): ships inside the app, runs as a root daemon.
+if [ -f "$APP/PortHelpers/signalcallwaker" ]; then
+  cp "$APP/PortHelpers/signalcallwaker" /usr/libexec/signalcallwaker
+  chown root:wheel /usr/libexec/signalcallwaker
+  chmod 755 /usr/libexec/signalcallwaker
+  chown root:wheel /Library/LaunchDaemons/com.justin.signalcallwaker.plist
+  chmod 644 /Library/LaunchDaemons/com.justin.signalcallwaker.plist
+  launchctl unload /Library/LaunchDaemons/com.justin.signalcallwaker.plist 2>/dev/null || true
+  launchctl load /Library/LaunchDaemons/com.justin.signalcallwaker.plist 2>/dev/null || true
+fi
+# The NSE process outlives an update and keeps running the old binary.
+killall SignalNSE 2>/dev/null || true
 launchctl unload /Library/LaunchDaemons/com.justin.signalkeepalive.plist 2>/dev/null || true
 launchctl load /Library/LaunchDaemons/com.justin.signalkeepalive.plist 2>/dev/null || true
 # PORT: no SpringBoard kill here: it locked the phone on every update. uicache -p is enough

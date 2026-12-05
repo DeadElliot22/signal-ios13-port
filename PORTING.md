@@ -575,3 +575,44 @@ websocket, `MessageFetcherJob.run()` only asks for the socket to open (`didRecei
 `NotificationService.fetchAndProcessMessages` now waits for
 `messageFetcherJob.waitForFetchingComplete()` (socket open and the server's `queue/empty`)
 before it waits for processing.
+On the device this worked once the old extension process was killed (it outlives an update);
+postinst now runs `killall SignalNSE`.
+
+### Post-mortem 17: decrypted notifications not allowed; placeholder stays (Dec 5)
+
+With messages decrypted, posting the real notification failed with `UNErrorDomain Code=1
+"Notifications are not allowed for this application"`. As a system app (uicache -p),
+SpringBoard checks an extension's notifications against the section named by its
+`application-identifier` entitlement, and the NSE had `JB00000001.org.whispersystems.signal.SignalNSE`,
+which has no section and no permission. `port/nse.entitlements` now uses the app's id,
+`JB00000001.org.whispersystems.signal` (the code-signing identifier stays `...SignalNSE`).
+Verified on the device by re-signing the NSE by hand: decrypted notifications appeared.
+
+The push's own placeholder still appeared on top: 7.5 hides it by returning empty content,
+which only works with Apple's notification-filtering entitlement (iOS 13.3+, not available
+here). `NotificationService` now removes delivered notifications whose trigger is a
+`UNPushNotificationTrigger` (Signal's own are local), 1 s and 3 s after completing, and again
+when the next push arrives.
+
+### Post-mortem 18: incoming voice calls never ring unless Signal is open (Dec 5)
+
+Current Signal-Server sends no VoIP pushes (APNSender has only ALERT and BACKGROUND), and
+before iOS 14.5 the NSE can't hand a call to CallKit (`reportNewIncomingVoIPPushPayload`).
+The NSE consumes and acknowledges the offer, stores it with `CallMessageRelay` for the main
+app, and stock 7.5 only processes that store when a VoIP push arrives, so the call was lost.
+(Video calls "worked" only because Signal was in the foreground.)
+
+- **Main app** (`PushRegistrationManager`, PORT section): processes relayed call messages at
+  launch and on the Darwin notification `org.whispersystems.signal.port.callrelay`, with early
+  ring, so CallKit rings. It writes `port-app-state` (active/background) and, on the
+  notification, `port-call-ack` into the app group.
+- **NSE** (`NSECallMessageHandler`): on iOS < 14.5 posts that Darwin notification. Without the
+  jailbreak daemon (`/usr/libexec/signalcallwaker` missing, e.g. a sideloaded ipa) it also posts
+  an "Incoming call. Tap to answer." notification; opening Signal then rings.
+- **Jailbreak daemon** `port/callwaker/callwaker.m` (built by CI into
+  `Signal.app/PortHelpers/signalcallwaker`, installed by postinst to `/usr/libexec` with
+  LaunchDaemon `com.justin.signalcallwaker`). On the notification: if Signal is in the
+  foreground, nothing; if it's running and acks within 2 s (e.g. during a call), nothing;
+  otherwise kills the suspended process and starts Signal in the background with
+  `SBSLaunchApplicationWithIdentifier(..., suspended)`. Log:
+  `/var/mobile/Library/Logs/signalcallwaker.log`.

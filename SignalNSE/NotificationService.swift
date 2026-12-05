@@ -81,6 +81,28 @@ class NotificationService: UNNotificationServiceExtension {
         content.badge = badgeCount.map { NSNumber(value: $0.unreadTotalCount) }
 
         contentHandler(content)
+
+        // PORT: without the notification-filtering entitlement (and before iOS 13.3, where it
+        // doesn't exist), empty content doesn't hide the push: iOS shows its placeholder
+        // ("You may have new messages") next to the real notifications posted above. Remove it
+        // once it has been delivered.
+        for delay in [1.0, 3.0] {
+            DispatchQueue.global().asyncAfter(deadline: .now() + delay) { Self.portRemovePushPlaceholders() }
+        }
+    }
+
+    /// PORT: removes delivered notifications that came straight from a push (the placeholder);
+    /// the ones Signal posts itself are local notifications.
+    private static func portRemovePushPlaceholders() {
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { notifications in
+            let identifiers = notifications
+                .filter { $0.request.trigger is UNPushNotificationTrigger }
+                .map { $0.request.identifier }
+            if !identifiers.isEmpty {
+                center.removeDeliveredNotifications(withIdentifiers: identifiers)
+            }
+        }
     }
 
     override func didReceive(
@@ -111,6 +133,10 @@ class NotificationService: UNNotificationServiceExtension {
         DispatchQueue.main.sync { globalEnvironment.setUpAfterCheckingForFirstDeviceUnlock(logger: logger) }
 
         self.contentHandler.set(contentHandler)
+
+        // PORT: clear placeholders left by earlier pushes if this process was suspended before
+        // its delayed cleanup ran.
+        Self.portRemovePushPlaceholders()
 
         _ = Self.nseDidStart()
 

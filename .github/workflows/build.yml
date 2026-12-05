@@ -299,6 +299,10 @@ jobs:
             find "$ext/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -print0 |
               xargs -0 -I{} codesign -f -s - --timestamp=none {} || true
           done
+          # PORT: jailbreak call waker (postinst installs it as a daemon); see port/callwaker.
+          mkdir -p "$APP/PortHelpers"
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=13.0 -fobjc-arc -O2             -framework Foundation -framework CoreFoundation             -o "$APP/PortHelpers/signalcallwaker" port/callwaker/callwaker.m
+          codesign -f -s - --timestamp=none --entitlements port/callwaker/callwaker.entitlements "$APP/PortHelpers/signalcallwaker"
           codesign -f -s - --timestamp=none --entitlements port/nse.entitlements "$APP/PlugIns/SignalNSE.appex"
           codesign -f -s - --timestamp=none --entitlements port/sae.entitlements "$APP/PlugIns/SignalShareExtension.appex"
           codesign -f -s - --timestamp=none --entitlements port/signal.entitlements "$APP"

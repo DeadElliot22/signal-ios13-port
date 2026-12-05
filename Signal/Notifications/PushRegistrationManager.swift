@@ -5,6 +5,8 @@
 
 import Foundation
 import PushKit
+import UIKit
+import UserNotifications
 import SignalCoreKit
 import SignalServiceKit
 
@@ -25,6 +27,88 @@ public class PushRegistrationManager: NSObject, PKPushRegistryDelegate {
         super.init()
 
         SwiftSingletons.register(self)
+
+        portSetUpCallWaker()
+    }
+
+    // MARK: - PORT: call waker (iOS < 14.5, jailbreak)
+    //
+    // The server sends no VoIP pushes any more, and before iOS 14.5 the NSE can't hand a call to
+    // CallKit. The NSE stores the offer (CallMessageRelay) and posts `portWakeNotification`; the
+    // root daemon port/callwaker starts this app in the background, and here we process the relayed
+    // call so CallKit rings on the lock screen. The daemon reads `port-app-state` (app group) so it
+    // never restarts the app while it is in use.
+
+    private static let portWakeNotification = "org.whispersystems.signal.port.callrelay"
+
+    private func portSetUpCallWaker() {
+        guard CurrentAppContext().isMainApp else { return }
+
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(portAppBecameActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(portAppLeftActive), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(portAppLeftActive), name: UIApplication.didEnterBackgroundNotification, object: nil)
+
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            Unmanaged.passUnretained(self).toOpaque(),
+            { _, observer, _, _, _ in
+                guard let observer else { return }
+                // Tells the daemon this process is alive and doesn't need restarting.
+                let ackPath = (CurrentAppContext().appSharedDataDirectoryPath() as NSString).appendingPathComponent("port-call-ack")
+                try? Data("ack".utf8).write(to: URL(fileURLWithPath: ackPath), options: [.atomic, .noFileProtection])
+                let manager = Unmanaged<PushRegistrationManager>.fromOpaque(observer).takeUnretainedValue()
+                DispatchQueue.main.async {
+                    AppReadiness.runNowOrWhenAppDidBecomeReadyAsync {
+                        manager.portDrainRelayedCalls(reason: "darwin notification")
+                    }
+                }
+            },
+            Self.portWakeNotification as CFString,
+            nil,
+            .deliverImmediately
+        )
+
+        AppReadiness.runNowOrWhenAppDidBecomeReadyAsync { [weak self] in
+            guard let self else { return }
+            self.portWriteAppState(UIApplication.shared.applicationState == .active ? "active" : "background")
+            self.portDrainRelayedCalls(reason: "launch")
+        }
+    }
+
+    @objc
+    private func portAppBecameActive() {
+        portWriteAppState("active")
+    }
+
+    @objc
+    private func portAppLeftActive() {
+        portWriteAppState("background")
+    }
+
+    private func portWriteAppState(_ state: String) {
+        let path = (CurrentAppContext().appSharedDataDirectoryPath() as NSString).appendingPathComponent("port-app-state")
+        // Readable by the daemon while the phone is locked.
+        try? Data(state.utf8).write(to: URL(fileURLWithPath: path), options: [.atomic, .noFileProtection])
+    }
+
+    private func portDrainRelayedCalls(reason: String) {
+        AssertIsOnMainThread()
+        guard CallMessageRelay.hasPendingCallMessages else { return }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["org.signal.port.incomingCall"])
+        Logger.info("PORT: processing call relayed by the NSE (\(reason))")
+
+        var backgroundTask: OWSBackgroundTask? = OWSBackgroundTask(label: "PORT relayed call")
+        // Keep the socket up for the ICE candidates and hangup that follow the offer.
+        DependenciesBridge.shared.chatConnectionManager.didReceivePush()
+        callService.earlyRingNextIncomingCall = true
+        if let payload = CallMessagePushPayload(["CallMessageRelayPayload": "port-callwaker"]) {
+            CallMessageRelay.handleVoipPayload(payload)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25) {
+            owsAssertDebug(backgroundTask != nil)
+            backgroundTask = nil
+        }
     }
 
     // Coordinates blocking of the calloutQueue while we wait for an incoming call

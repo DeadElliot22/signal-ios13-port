@@ -8,6 +8,7 @@ import Foundation
 import LibSignalClient
 import SignalRingRTC
 import SignalServiceKit
+import UserNotifications
 
 class NSECallMessageHandler: CallMessageHandler {
 
@@ -139,7 +140,29 @@ class NSECallMessageHandler: CallMessageHandler {
                     }
                 }
             } else {
-                NSELogger.uncorrelated.info("iOS <14.5: relying on the main app to fetch the call message")
+                // PORT: no VoIP push comes any more; ask the jailbreak call waker (port/callwaker)
+                // to start the main app in the background. It's a no-op without the daemon.
+                NSELogger.uncorrelated.info("iOS <14.5: posting call-waker notification for the main app")
+                CFNotificationCenterPostNotification(
+                    CFNotificationCenterGetDarwinNotifyCenter(),
+                    CFNotificationName("org.whispersystems.signal.port.callrelay" as CFString),
+                    nil,
+                    nil,
+                    true
+                )
+                if !FileManager.default.fileExists(atPath: "/usr/libexec/signalcallwaker") {
+                    // Without the jailbreak daemon nothing can start the app: tell the user.
+                    // Tapping opens Signal, which processes the relayed offer and rings.
+                    let content = UNMutableNotificationContent()
+                    content.title = "Signal"
+                    content.body = "Incoming call. Tap to answer."
+                    content.sound = .default
+                    UNUserNotificationCenter.current().add(UNNotificationRequest(
+                        identifier: "org.signal.port.incomingCall",
+                        content: content,
+                        trigger: nil
+                    ))
+                }
             }
         } catch {
             owsFailDebug("Failed to create relay voip payload for call message \(error)")

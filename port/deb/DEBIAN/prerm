@@ -1,3 +1,4 @@
 #!/bin/sh
 launchctl unload /Library/LaunchDaemons/com.justin.signalkeepalive.plist 2>/dev/null || true
+launchctl unload /Library/LaunchDaemons/com.justin.signalcallwaker.plist 2>/dev/null || true
 exit 0

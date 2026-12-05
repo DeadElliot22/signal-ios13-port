@@ -32,6 +32,13 @@ public class CallMessagePushPayload: CustomStringConvertible {
 public class CallMessageRelay: Dependencies {
     private static let pendingCallMessageStore = SDSKeyValueStore(collection: "PendingCallMessageStore")
 
+    /// PORT: whether the NSE has left a call message for the main app (see the call waker).
+    public static var hasPendingCallMessages: Bool {
+        databaseStorage.read { transaction in
+            pendingCallMessageStore.numberOfKeys(transaction: transaction) > 0
+        }
+    }
+
     public static func handleVoipPayload(_ payload: CallMessagePushPayload) {
         Logger.info("Handling incoming VoIP payload: \(payload)")
         defer { Logger.info("Finished handling incoming VoIP payload: \(payload)") }

@@ -1,3 +1,4 @@
 #!/bin/sh
-rm -f /var/mobile/Library/Logs/signalkeepalive.log
+rm -f /var/mobile/Library/Logs/signalkeepalive.log /var/mobile/Library/Logs/signalcallwaker.log
+[ "$1" = remove ] || [ "$1" = purge ] && rm -f /usr/libexec/signalcallwaker
 exit 0

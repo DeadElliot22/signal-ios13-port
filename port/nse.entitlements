@@ -3,7 +3,10 @@
 <plist version="1.0">
 <dict>
 	<key>application-identifier</key>
-	<string>JB00000001.org.whispersystems.signal.SignalNSE</string>
+	<!-- PORT: the app's id, not the extension's. Installed as a system app, SpringBoard checks the
+	     NSE's notifications against the section named by this id; with ".SignalNSE" every one
+	     failed with "Notifications are not allowed for this application". -->
+	<string>JB00000001.org.whispersystems.signal</string>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:signal.art</string>
