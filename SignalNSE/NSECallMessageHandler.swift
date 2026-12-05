@@ -150,7 +150,10 @@ class NSECallMessageHandler: CallMessageHandler {
                     nil,
                     true
                 )
-                if !FileManager.default.fileExists(atPath: "/usr/libexec/signalcallwaker") {
+                // The daemon writes this marker; the sandbox hides /usr/libexec from the NSE.
+                let markerPath = (CurrentAppContext().appSharedDataDirectoryPath() as NSString)
+                    .appendingPathComponent("port-callwaker-installed")
+                if !FileManager.default.fileExists(atPath: markerPath) {
                     // Without the jailbreak daemon nothing can start the app: tell the user.
                     // Tapping opens Signal, which processes the relayed offer and rings.
                     let content = UNMutableNotificationContent()

@@ -1,0 +1,22 @@
+name: callwaker
+# Quick build of only the jailbreak helper (port/callwaker), for testing it on a device without a full app build.
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: port/callwaker
+      - name: Build and sign
+        run: |
+          mkdir -p out
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=13.0 -fobjc-arc -O2 \
+            -framework Foundation -framework CoreFoundation -framework UserNotifications \
+            -o out/signalcallwaker port/callwaker/callwaker.m
+          codesign -f -s - --timestamp=none --entitlements port/callwaker/callwaker.entitlements out/signalcallwaker
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signalcallwaker
+          path: out/signalcallwaker

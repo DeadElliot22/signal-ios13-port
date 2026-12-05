@@ -301,7 +301,7 @@ jobs:
           done
           # PORT: jailbreak call waker (postinst installs it as a daemon); see port/callwaker.
           mkdir -p "$APP/PortHelpers"
-          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=13.0 -fobjc-arc -O2             -framework Foundation -framework CoreFoundation             -o "$APP/PortHelpers/signalcallwaker" port/callwaker/callwaker.m
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=13.0 -fobjc-arc -O2             -framework Foundation -framework CoreFoundation -framework UserNotifications             -o "$APP/PortHelpers/signalcallwaker" port/callwaker/callwaker.m
           codesign -f -s - --timestamp=none --entitlements port/callwaker/callwaker.entitlements "$APP/PortHelpers/signalcallwaker"
           codesign -f -s - --timestamp=none --entitlements port/nse.entitlements "$APP/PlugIns/SignalNSE.appex"
           codesign -f -s - --timestamp=none --entitlements port/sae.entitlements "$APP/PlugIns/SignalShareExtension.appex"
