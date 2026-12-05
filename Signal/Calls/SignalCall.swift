@@ -373,14 +373,11 @@ public class SignalCall: NSObject, CallManagerCallReference {
         // because CallKit has poor support for video calls. On iOS 14+ we
         // always use CallKit, because as of iOS 14 AVAudioPlayer is no longer
         // able to start playing sounds in the background.
-        let callAdapterType: CallAdapterType
-        if #available(iOS 14, *) {
-            callAdapterType = .default
-        } else if offerMediaType == .video {
-            callAdapterType = .nonCallKit
-        } else {
-            callAdapterType = .default
-        }
+        // PORT: always CallKit, like iOS 14+. The in-app path only posts an "Incoming video call"
+        // notification while the app isn't in the foreground (no answer/decline screen), and the
+        // port's call waker starts the app in the background, where only CallKit can ring.
+        _ = offerMediaType
+        let callAdapterType: CallAdapterType = .default
 
         let individualCall = IndividualCall(
             direction: .incoming,

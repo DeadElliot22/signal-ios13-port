@@ -22,6 +22,9 @@ mkdir -p /var/mobile/Containers/Shared/AppGroup 2>/dev/null || true
 if [ -x /usr/bin/uicache ]; then uicache -p "$APP" >/dev/null 2>&1 || true; fi
 # PORT: call waker (see port/callwaker): ships inside the app, runs as a root daemon.
 if [ -f "$APP/PortHelpers/signalcallwaker" ]; then
+  launchctl unload /Library/LaunchDaemons/com.justin.signalcallwaker.plist 2>/dev/null || true
+  # New inode: overwriting a binary in place keeps the kernel's cached signature (Killed: 9).
+  rm -f /usr/libexec/signalcallwaker
   cp "$APP/PortHelpers/signalcallwaker" /usr/libexec/signalcallwaker
   chown root:wheel /usr/libexec/signalcallwaker
   chmod 755 /usr/libexec/signalcallwaker

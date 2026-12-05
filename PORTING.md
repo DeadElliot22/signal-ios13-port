@@ -616,3 +616,25 @@ app, and stock 7.5 only processes that store when a VoIP push arrives, so the ca
   otherwise kills the suspended process and starts Signal in the background with
   `SBSLaunchApplicationWithIdentifier(..., suspended)`. Log:
   `/var/mobile/Library/Logs/signalcallwaker.log`.
+
+**Device test of build 84 (Dec 5):** the waker started Signal in the background for each call
+offer and Signal reported the call to CallKit, but no call screen appeared; still being
+investigated. Corrections since:
+
+- The placeholder notification has the fixed id `incoming-message` (Signal-Server's
+  `apns-collapse-id`), and SpringBoard delivers it only after the NSE completes, when the NSE is
+  already suspended, so removing it from the NSE never worked. The NSE now posts the Darwin
+  notification `org.whispersystems.signal.port.nsedone` before completing, and the daemon removes
+  the push's notification 0.7 s and 2.5 s later through
+  `-[UNUserNotificationCenter initWithBundleIdentifier:]` (private; entitlement
+  `com.apple.private.usernotifications.bundle-identifiers`). Verified on the device with
+  `signalcallwaker --remove-placeholder`.
+- The NSE sandbox hides `/usr/libexec`, so the "no daemon" check always fired and posted the
+  "Incoming call. Tap to answer." notification on the jailbroken phone too. The daemon now
+  writes `port-callwaker-installed` into the app group and the NSE checks for that.
+- On iOS 13, 7.5 routes incoming *video* calls to the in-app call screen (not CallKit), which
+  shows only an "Incoming video call" notification unless Signal is open. The port always uses
+  CallKit (`SignalCall.incomingIndividualCall`), as 7.5 does on iOS 14+.
+- postinst removes `/usr/libexec/signalcallwaker` before copying: overwriting a running
+  binary in place keeps the kernel's cached code signature and the new one is killed (`Killed: 9`).
+- `.github/workflows/callwaker.yml` builds only the daemon (about 2 minutes) for device testing.
