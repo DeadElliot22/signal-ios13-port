@@ -539,3 +539,26 @@ Warning for hand edits on the device: after changing anything in the bundle, re-
 identifier to the file name (`Signal`). iOS then treats it as another app: a different data
 container, CallKit failing every call with `com.apple.CallKit.error.requesttransaction` code 1
 (unentitled), and no VoIP push token.
+
+### Post-mortem 15: calls ring for a split second on the other phone, then show as missed (Dec 5)
+
+After the TURN fix the offer and ICE candidates were sent fine (`/v2/calling/relays` 200), but
+the callee's phone flashed the call and logged a missed call, and no answer or hangup ever came
+back. The port uses RingRTC v2.39.2 (the Podfile's prebuild). Current RingRTC changed two
+things that 2.39 depends on:
+
+* v2.75 removed `ConnectionParametersV4.receive_video_codecs` (field 4, "legacy bidirectional
+  codecs") in favour of `encode_only_video_codecs` (6) and `decode_only_video_codecs` (7).
+  2.39 puts its codecs only in field 4, so a current client sees an offer with no video codecs
+  and fails it. A current client's answer, likewise, has nothing in field 4.
+* v2.59 removed the old RTP-data SSRCs (1001/2001). Accept, hangup and the other in-call
+  messages travel on RTP data, and current clients only accept SSRC `0xD`. 2.39 already
+  receives on `0xD` but sends on the old ones.
+
+Fix: `port/ringrtc/v2.39.2-port.patch` adds fields 6/7 to `signaling.proto` and fills both with
+our codec list. When field 4 is empty it reads the remote list from 7 (else 6). It sends RTP data
+on `NEW_RTP_DATA_SSRC`. Only the Rust library changes. The build step "Rebuild libringrtc" builds
+it for `aarch64-apple-ios` with the pinned toolchain and replaces the prebuilt
+`Pods/SignalRingRTC/out/release/libringrtc/aarch64-apple-ios/libringrtc.a`. WebRTC stays prebuilt.
+v2.49 also removed "unencrypted audio header" support (WebRTC side); not addressed unless the
+audio fails once calls connect.

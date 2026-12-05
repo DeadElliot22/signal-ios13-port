@@ -1,0 +1,89 @@
+diff --git a/src/rust/protobuf/signaling.proto b/src/rust/protobuf/signaling.proto
+index 5b7bf89..5a993b9 100644
+--- a/src/rust/protobuf/signaling.proto
++++ b/src/rust/protobuf/signaling.proto
+@@ -68,6 +68,12 @@ message ConnectionParametersV4 {
+   // Used at call establishment to convey the bitrate that the signaling sender (media receiver)
+   // wants the signaling receiver (media sender) to send.
+   optional uint64 max_bitrate_bps = 5;
++  // PORT: RingRTC >= 2.75 dropped field 4 and only reads/writes these two. We send our list in
++  // both (we can encode and decode the same codecs) and read them when field 4 is absent.
++  // The video codecs the sender can encode.
++  repeated VideoCodec encode_only_video_codecs = 6;
++  // The video codecs the sender can decode.
++  repeated VideoCodec decode_only_video_codecs = 7;
+ }
+ 
+ // A generic calling message that is opaque to the application but interpreted by RingRTC.
+diff --git a/src/rust/src/core/connection.rs b/src/rust/src/core/connection.rs
+index 9eb8a25..78248fd 100644
+--- a/src/rust/src/core/connection.rs
++++ b/src/rust/src/core/connection.rs
+@@ -1466,9 +1466,11 @@ where
+         let header = rtp::Header {
+             pt: RTP_DATA_PAYLOAD_TYPE,
+             // TODO: Once all clients are updated to accept the NEW_RTP_DATA_SSRC, use that.
++            // PORT: RingRTC >= 2.59 only accepts RTP data on NEW_RTP_DATA_SSRC; this version
++            // already receives on it, so send on it too.
+             ssrc: match self.direction {
+-                CallDirection::InComing => OLD_RTP_DATA_SSRC_FOR_INCOMING,
+-                CallDirection::OutGoing => OLD_RTP_DATA_SSRC_FOR_OUTGOING,
++                CallDirection::InComing => NEW_RTP_DATA_SSRC,
++                CallDirection::OutGoing => NEW_RTP_DATA_SSRC,
+             },
+             // This has to be incremented to make sure SRTP functions properly, but rollovers are OK.
+             seqnum: webrtc_data.last_sent_rtp_data_timestamp as rtp::SequenceNumber,
+diff --git a/src/rust/src/webrtc/sdp_observer.rs b/src/rust/src/webrtc/sdp_observer.rs
+index 311ac9b..b40643d 100644
+--- a/src/rust/src/webrtc/sdp_observer.rs
++++ b/src/rust/src/webrtc/sdp_observer.rs
+@@ -231,6 +231,9 @@ impl SessionDescription {
+             public_key: Some(public_key),
+             ice_ufrag: Some(ice_ufrag),
+             ice_pwd: Some(ice_pwd),
++            // PORT: current clients only read fields 6/7.
++            encode_only_video_codecs: receive_video_codecs.clone(),
++            decode_only_video_codecs: receive_video_codecs.clone(),
+             receive_video_codecs,
+             max_bitrate_bps: Some(data_mode.max_bitrate().as_bps()),
+         })
+@@ -258,7 +261,16 @@ impl SessionDescription {
+         let rffi_ice_ufrag = to_cstring(&v4.ice_ufrag)?;
+         let rffi_ice_pwd = to_cstring(&v4.ice_pwd)?;
+         let mut rffi_video_codecs: Vec<RffiVideoCodec> = Vec::new();
+-        for codec in &v4.receive_video_codecs {
++        // PORT: current clients leave field 4 empty and send what they can decode in field 7
++        // (what they can encode in 6). Codecs we send to them must be ones they can decode.
++        let remote_codecs = if !v4.receive_video_codecs.is_empty() {
++            &v4.receive_video_codecs
++        } else if !v4.decode_only_video_codecs.is_empty() {
++            &v4.decode_only_video_codecs
++        } else {
++            &v4.encode_only_video_codecs
++        };
++        for codec in remote_codecs {
+             if let protobuf::signaling::VideoCodec {
+                 r#type: Some(r#type),
+             } = codec
+diff --git a/src/rust/tests/common/mod.rs b/src/rust/tests/common/mod.rs
+index d8e3ae2..1d227cf 100644
+--- a/src/rust/tests/common/mod.rs
++++ b/src/rust/tests/common/mod.rs
+@@ -277,6 +277,8 @@ pub fn random_received_offer(_prng: &Prng, age: Duration) -> signaling::Received
+             ice_ufrag: None,
+             ice_pwd: None,
+             receive_video_codecs: vec![],
++            encode_only_video_codecs: vec![],
++            decode_only_video_codecs: vec![],
+             max_bitrate_bps: None,
+         },
+     )
+@@ -305,6 +307,8 @@ pub fn random_received_answer(
+         ice_ufrag: None,
+         ice_pwd: None,
+         receive_video_codecs: vec![],
++        encode_only_video_codecs: vec![],
++        decode_only_video_codecs: vec![],
+         max_bitrate_bps: None,
+     })
+     .unwrap();

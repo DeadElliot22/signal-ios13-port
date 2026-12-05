@@ -120,6 +120,24 @@ jobs:
           cp -R Pods/SignalRingRTC/out/release/WebRTC.xcframework/ios-arm64/. "$XCD/" || true
           ls "$XCD" | head
 
+      - name: Rebuild libringrtc (v2.39.2 + port/ringrtc patch)
+        run: |
+          set -euxo pipefail
+          # PORT: current RingRTC (>= 2.75) drops 2.39's video-codec field and (>= 2.59) its
+          # RTP-data SSRC, so calls ring and die. Only the Rust part changes; WebRTC stays prebuilt.
+          rm -rf ringrtc-src
+          git clone -q --depth 1 --branch v2.39.2 https://github.com/signalapp/ringrtc ringrtc-src
+          cd ringrtc-src
+          git apply ../port/ringrtc/v2.39.2-port.patch
+          command -v protoc || brew install protobuf
+          rustup toolchain install "$(cat rust-toolchain)" --profile minimal --target aarch64-apple-ios
+          cd src/rust
+          IPHONEOS_DEPLOYMENT_TARGET=13.0 CARGO_TARGET_DIR="$PWD/../../target"             cargo rustc --target aarch64-apple-ios --release --crate-type staticlib
+          LIB=../../target/aarch64-apple-ios/release/libringrtc.a
+          DEST=../../../Pods/SignalRingRTC/out/release/libringrtc/aarch64-apple-ios/libringrtc.a
+          ls -la "$LIB" "$DEST"
+          cp "$LIB" "$DEST"
+
       - name: Prebuild SwiftProtobuf (Xcode 16 module-ordering workaround)
         run: |
           set -o pipefail

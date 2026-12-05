@@ -2,3 +2,4 @@
 Scripts/* text eol=lf
 # dpkg runs these with /bin/sh on the phone: a CRLF checkout (core.autocrlf) breaks them
 port/deb/** text eol=lf
+port/**/*.patch text eol=lf
