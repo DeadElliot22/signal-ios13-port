@@ -562,3 +562,16 @@ it for `aarch64-apple-ios` with the pinned toolchain and replaces the prebuilt
 `Pods/SignalRingRTC/out/release/libringrtc/aarch64-apple-ios/libringrtc.a`. WebRTC stays prebuilt.
 v2.49 also removed "unencrypted audio header" support (WebRTC side); not addressed unless the
 audio fails once calls connect.
+
+### Post-mortem 16: notifications say only "You may have new messages" (Dec 5)
+
+With permission granted, pushes arrived, but the notification service extension's log showed
+`GET /v1/messages` -> 404 and it finished with nothing. That text is the push's placeholder,
+shown when the extension doesn't replace it. The REST message fetch was removed from the
+server; messages are delivered only over the authenticated websocket. 7.5 already has the
+websocket path for extensions (behind `FeatureFlags.deprecateREST`).
+`OWSChatConnection.canAppUseSocketsToMakeRequests` now also returns true in the NSE. With the
+websocket, `MessageFetcherJob.run()` only asks for the socket to open (`didReceivePush`), so
+`NotificationService.fetchAndProcessMessages` now waits for
+`messageFetcherJob.waitForFetchingComplete()` (socket open and the server's `queue/empty`)
+before it waits for processing.

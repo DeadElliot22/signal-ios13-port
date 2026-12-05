@@ -677,6 +677,12 @@ public class OWSChatConnection: NSObject {
             // When we deprecate REST, we will use web sockets in app extensions.
             return true
         }
+        // PORT: GET /v1/messages is gone (404); messages only arrive over the websocket. Let the
+        // notification service extension use it too, as current Signal does, or every push
+        // ends as "You may have new messages".
+        if CurrentAppContext().isNSE {
+            return true
+        }
         if !CurrentAppContext().isMainApp {
             return false
         }

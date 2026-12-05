@@ -172,6 +172,10 @@ class NotificationService: UNNotificationServiceExtension {
 
         firstly {
             messageFetcherJob.run().promise
+        }.then(on: DispatchQueue.global()) { () -> Promise<Void> in
+            // PORT: over the websocket, run() only asks the socket to open. Wait until it is open
+            // and the server has sent everything queued (queue/empty) before processing.
+            return Self.messageFetcherJob.waitForFetchingComplete().asPromise()
         }.then(on: DispatchQueue.global()) { [weak self] () -> Promise<Void> in
             guard let self = self else { return Promise.value(()) }
 
